@@ -1,11 +1,18 @@
 // ─────────────────────────────────────────────────────────────
-//  CampusHub Authentication & User Registry (Client-side / LocalStorage)
+//  CampusHub × CMRIT Authentication & Role Registry (LocalStorage)
+//  Supports: Student | Volunteer | Admin
+//  Enforces CMRIT USN ("CR") eligibility for event registration
 // ─────────────────────────────────────────────────────────────
+
+export type UserRole = "student" | "volunteer" | "admin";
 
 export interface AuthUser {
   firstName: string;
   lastName: string;
   email: string;
+  role: UserRole;
+  usn?: string; // University Seat Number (Student/Volunteer) or Staff ID (Admin)
+  department?: string;
   college?: string;
 }
 
@@ -13,47 +20,108 @@ export interface RegisteredUser {
   firstName: string;
   lastName: string;
   email: string;
+  role: UserRole;
+  usn?: string;
+  department?: string;
   college?: string;
   passwordHash: string;
   createdAt: string;
 }
 
 const ACTIVE_USER_KEY = "campushub_user";
-const ACCOUNTS_KEY = "campushub_accounts";
+const ACCOUNTS_KEY = "campushub_accounts_v2";
 
-/** Pre-seeded demo accounts so the system works out-of-the-box */
+/** Check if a USN belongs to CMRIT (must contain "CR", e.g., 1CR23CS045) */
+export function isCmritUsn(usn?: string | null): boolean {
+  if (!usn) return false;
+  return usn.trim().toUpperCase().includes("CR");
+}
+
+/** Check if a USN belongs to SMVIT (contains "MV", e.g., 1MV23CS099) */
+export function isSmvitUsn(usn?: string | null): boolean {
+  if (!usn) return false;
+  return usn.trim().toUpperCase().includes("MV");
+}
+
+/** Determine if the currently logged-in user is allowed to register for CMRIT events */
+export function canRegisterForEvents(user: AuthUser | null): { allowed: boolean; reason?: string } {
+  if (!user) return { allowed: true };
+  if (user.role === "student" && !isCmritUsn(user.usn)) {
+    if (isSmvitUsn(user.usn)) {
+      return {
+        allowed: false,
+        reason: `SMVIT USN detected (${user.usn}). You are signed in for browsing, but event registration is restricted strictly to CMRIT students (USN must contain "CR").`,
+      };
+    }
+    return {
+      allowed: false,
+      reason: `Non-CMRIT USN (${user.usn || "Missing"}). Only CMRIT students whose USN contains "CR" (e.g. 1CR23CS045) can register for campus events.`,
+    };
+  }
+  return { allowed: true };
+}
+
+/** Pre-seeded demo accounts for CMRIT (Student, Volunteer, Admin) + SMVIT external student */
 const DEFAULT_ACCOUNTS: RegisteredUser[] = [
   {
-    firstName: "Alex",
+    firstName: "Aryan",
     lastName: "Kumar",
-    email: "student@college.edu",
-    college: "Apex Institute of Technology",
+    email: "student@cmrit.ac.in",
+    role: "student",
+    usn: "1CR23CS042",
+    department: "CSE",
+    college: "CMR Institute of Technology, Bengaluru",
     passwordHash: hashPassword("password123"),
-    createdAt: "2026-01-15T09:00:00.000Z",
+    createdAt: "2026-07-20T09:00:00.000Z",
   },
   {
-    firstName: "Priya",
+    firstName: "Rohan",
+    lastName: "Verma",
+    email: "smvit@mvit.edu",
+    role: "student",
+    usn: "1MV23CS099",
+    department: "CSE",
+    college: "Sir M. Visvesvaraya Institute of Technology (SMVIT)",
+    passwordHash: hashPassword("password123"),
+    createdAt: "2026-07-20T09:15:00.000Z",
+  },
+  {
+    firstName: "Sneha",
+    lastName: "Rao",
+    email: "volunteer@cmrit.ac.in",
+    role: "volunteer",
+    usn: "1CR23IS018",
+    department: "ISE (IEEE SB Volunteer)",
+    college: "CMR Institute of Technology, Bengaluru",
+    passwordHash: hashPassword("volunteer123"),
+    createdAt: "2026-07-20T09:30:00.000Z",
+  },
+  {
+    firstName: "Dr. Priya",
     lastName: "Sharma",
-    email: "organizer@college.edu",
-    college: "National Tech Club",
-    passwordHash: hashPassword("organizer123"),
-    createdAt: "2026-02-01T10:30:00.000Z",
+    email: "admin@cmrit.ac.in",
+    role: "admin",
+    usn: "CMRIT-FAC-01",
+    department: "Student Affairs & I&E Cell",
+    college: "CMR Institute of Technology, Bengaluru",
+    passwordHash: hashPassword("admin123"),
+    createdAt: "2026-07-20T10:00:00.000Z",
   },
 ];
 
-/** Fast, consistent hashing with salt for client-side storage */
+/** Consistent password hashing with salt */
 export function hashPassword(password: string): string {
   let hash = 0;
-  const salted = `campushub_secure_salt_${password}_2026`;
+  const salted = `campushub_cmrit_salt_${password}_2026`;
   for (let i = 0; i < salted.length; i++) {
     const char = salted.charCodeAt(i);
     hash = (hash << 5) - hash + char;
     hash |= 0;
   }
-  return `ch_${Math.abs(hash).toString(36)}`;
+  return `ch2_${Math.abs(hash).toString(36)}`;
 }
 
-/** Retrieve all registered accounts from localStorage */
+/** Retrieve all registered accounts from localStorage (ensuring default demo accounts exist) */
 export function getAccounts(): RegisteredUser[] {
   if (typeof window === "undefined") return DEFAULT_ACCOUNTS;
   try {
@@ -62,34 +130,63 @@ export function getAccounts(): RegisteredUser[] {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(DEFAULT_ACCOUNTS));
       return DEFAULT_ACCOUNTS;
     }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_ACCOUNTS;
+    const parsed = JSON.parse(raw) as RegisteredUser[];
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(DEFAULT_ACCOUNTS));
+      return DEFAULT_ACCOUNTS;
+    }
+    // Merge any missing default demo accounts (e.g. smvit@mvit.edu) without overwriting user accounts
+    const missingDefaults = DEFAULT_ACCOUNTS.filter(
+      (def) => !parsed.some((p) => p.email.toLowerCase() === def.email.toLowerCase())
+    );
+    if (missingDefaults.length > 0) {
+      const merged = [...parsed, ...missingDefaults];
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(merged));
+      return merged;
+    }
+    return parsed;
   } catch {
     return DEFAULT_ACCOUNTS;
   }
 }
 
-/** Register a new account. Rejects if email already exists. */
+/** Register a new account with strict password match and duplicate check */
 export function registerAccount(data: {
   firstName: string;
   lastName: string;
   email: string;
+  role: UserRole;
+  usn: string;
+  department: string;
   college: string;
   password: string;
+  confirmPassword: string;
 }): { success: boolean; error?: string; user?: AuthUser } {
   if (typeof window === "undefined") {
     return { success: false, error: "Cannot register on server" };
   }
 
+  if (data.password !== data.confirmPassword) {
+    return {
+      success: false,
+      error: "Passwords do not match. Both password fields must be identical.",
+    };
+  }
+
   const emailClean = data.email.trim().toLowerCase();
+  const usnClean = data.usn.trim().toUpperCase();
   const accounts = getAccounts();
 
-  // Check duplicate email
-  const existing = accounts.find((acc) => acc.email.toLowerCase() === emailClean);
+  const existing = accounts.find(
+    (acc) => acc.email.toLowerCase() === emailClean || (usnClean && acc.usn?.toUpperCase() === usnClean)
+  );
   if (existing) {
     return {
       success: false,
-      error: "An account with this email already exists. Please sign in or use another email.",
+      error:
+        existing.email.toLowerCase() === emailClean
+          ? "An account with this email already exists. Please sign in instead."
+          : `An account with USN ${usnClean} already exists. Please sign in instead.`,
     };
   }
 
@@ -97,7 +194,10 @@ export function registerAccount(data: {
     firstName: data.firstName.trim(),
     lastName: data.lastName.trim(),
     email: emailClean,
-    college: data.college.trim(),
+    role: data.role,
+    usn: usnClean,
+    department: data.department.trim(),
+    college: data.college.trim() || "CMR Institute of Technology, Bengaluru",
     passwordHash: hashPassword(data.password),
     createdAt: new Date().toISOString(),
   };
@@ -109,6 +209,9 @@ export function registerAccount(data: {
     firstName: newAccount.firstName,
     lastName: newAccount.lastName,
     email: newAccount.email,
+    role: newAccount.role,
+    usn: newAccount.usn,
+    department: newAccount.department,
     college: newAccount.college,
   };
 
@@ -118,24 +221,27 @@ export function registerAccount(data: {
   return { success: true, user: authUser };
 }
 
-/** Authenticate user with email and password. Strict match check. */
+/** Authenticate user via Email OR USN: strict password + role verification */
 export function authenticateUser(
-  email: string,
-  password: string
+  identifier: string,
+  password: string,
+  selectedRole?: UserRole
 ): { success: boolean; error?: string; user?: AuthUser } {
   if (typeof window === "undefined") {
     return { success: false, error: "Cannot authenticate on server" };
   }
 
-  const emailClean = email.trim().toLowerCase();
+  const clean = identifier.trim().toLowerCase();
   const accounts = getAccounts();
 
-  const account = accounts.find((acc) => acc.email.toLowerCase() === emailClean);
+  const account = accounts.find(
+    (acc) => acc.email.toLowerCase() === clean || (acc.usn && acc.usn.toLowerCase() === clean)
+  );
 
   if (!account) {
     return {
       success: false,
-      error: "No account found with this email. Please check your email or sign up.",
+      error: "No account found with this email or USN. Please verify or sign up first.",
     };
   }
 
@@ -143,7 +249,15 @@ export function authenticateUser(
   if (account.passwordHash !== hashedAttempt) {
     return {
       success: false,
-      error: "Incorrect password. Please verify your password and try again.",
+      error: "Incorrect password. Password does not match our records.",
+    };
+  }
+
+  if (selectedRole && account.role !== selectedRole) {
+    const label = account.role.charAt(0).toUpperCase() + account.role.slice(1);
+    return {
+      success: false,
+      error: `This account is registered as ${label}. Please select the "${label}" category to sign in.`,
     };
   }
 
@@ -151,6 +265,9 @@ export function authenticateUser(
     firstName: account.firstName,
     lastName: account.lastName,
     email: account.email,
+    role: account.role,
+    usn: account.usn,
+    department: account.department,
     college: account.college,
   };
 
@@ -168,8 +285,15 @@ export function saveUser(user: AuthUser): void {
 
 export function getUser(): AuthUser | null {
   if (typeof window !== "undefined") {
-    const data = localStorage.getItem(ACTIVE_USER_KEY);
-    return data ? (JSON.parse(data) as AuthUser) : null;
+    try {
+      const data = localStorage.getItem(ACTIVE_USER_KEY);
+      if (!data) return null;
+      const parsed = JSON.parse(data) as AuthUser;
+      if (!parsed.role) parsed.role = "student";
+      return parsed;
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -181,9 +305,15 @@ export function logoutUser(): void {
   }
 }
 
-/** Returns "AK" style initials from a full name */
+/** Returns "AK" style initials */
 export function getInitials(first: string, last: string): string {
   const f = first ? first.charAt(0) : "";
   const l = last ? last.charAt(0) : "";
   return `${f}${l}`.toUpperCase() || "U";
+}
+
+export function getRoleLabel(role: UserRole): string {
+  if (role === "admin") return "Admin / Faculty";
+  if (role === "volunteer") return "Volunteer";
+  return "Student";
 }

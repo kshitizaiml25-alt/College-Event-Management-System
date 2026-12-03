@@ -2,24 +2,29 @@ import Link from "next/link";
 import { CalendarDays, Instagram, Linkedin, Github, Mail } from "lucide-react";
 
 const quickLinks = [
-  { label: "Home",        href: "/" },
-  { label: "Events",      href: "/events" },
-  { label: "About Us",    href: "/about" },
-  { label: "Contact Us",  href: "/contact" },
-  { label: "FAQ",         href: "/faq" },
+  { label: "Home", href: "/" },
+  { label: "Events", href: "/events" },
+  { label: "CoE Calendar 2026–27", href: "/calendar" },
+  { label: "About Us", href: "/about" },
+  { label: "Contact Us", href: "/contact" },
+  { label: "FAQ", href: "/faq" },
 ];
 
 const legalLinks = [
-  { label: "Privacy Policy",    href: "/privacy" },
+  { label: "Privacy Policy", href: "/privacy" },
   { label: "Terms & Conditions", href: "/terms" },
+  { label: "Student / Volunteer / Admin Login", href: "/login" },
 ];
 
 export default function Footer() {
   return (
     <footer
       style={{
+        position: "relative",
+        zIndex: 1,
         borderTop: "1px solid var(--border)",
-        background: "var(--surface-alt)",
+        background: "var(--surface)",
+        backdropFilter: "blur(14px)",
         transition: "background 0.25s, border-color 0.25s",
       }}
     >
@@ -27,54 +32,52 @@ export default function Footer() {
         className="container"
         style={{
           display: "grid",
-          gap: "40px",
-          padding: "56px 0 48px",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gap: "36px",
+          padding: "52px 0 42px",
+          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
         }}
       >
-        {/* Brand */}
-        <div style={{ gridColumn: "span 1" }}>
+        <div>
           <div
             style={{
               display: "flex",
               alignItems: "center",
               gap: "8px",
-              fontSize: "19px",
+              fontSize: "18px",
               fontWeight: 800,
               color: "var(--text-primary)",
-              marginBottom: "14px",
+              marginBottom: "12px",
             }}
           >
             <CalendarDays style={{ color: "var(--primary)" }} size={22} />
-            CampusHub
+            CampusHub × CMRIT
           </div>
-          <p className="muted" style={{ maxWidth: "260px", fontSize: "14px", marginBottom: "16px" }}>
-            Your campus, your community, your events. Discover experiences that bring students together.
+          <p className="muted" style={{ maxWidth: "280px", fontSize: "13.5px", marginBottom: "14px" }}>
+            Official College Event Portal for CMR Institute of Technology, #132 AECS Layout, Bengaluru – 560037 (NAAC A++).
           </p>
           <a
-            href="mailto:hello@campushub.in"
+            href="mailto:events@cmrit.ac.in"
             className="footer-link"
             style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}
           >
-            <Mail size={13} /> hello@campushub.in
+            <Mail size={13} /> events@cmrit.ac.in
           </a>
         </div>
 
-        {/* Quick Links */}
         <div>
           <h3
             style={{
-              marginBottom: "16px",
+              marginBottom: "14px",
               fontWeight: 700,
-              fontSize: "14px",
+              fontSize: "13px",
               color: "var(--text-primary)",
               textTransform: "uppercase",
-              letterSpacing: "0.05em",
+              letterSpacing: "0.06em",
             }}
           >
             Quick Links
           </h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "9px" }}>
             {quickLinks.map(({ label, href }) => (
               <Link key={href} href={href} className="footer-link">
                 {label}
@@ -83,21 +86,20 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Legal */}
         <div>
           <h3
             style={{
-              marginBottom: "16px",
+              marginBottom: "14px",
               fontWeight: 700,
-              fontSize: "14px",
+              fontSize: "13px",
               color: "var(--text-primary)",
               textTransform: "uppercase",
-              letterSpacing: "0.05em",
+              letterSpacing: "0.06em",
             }}
           >
-            Legal
+            Portals &amp; Policies
           </h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "9px" }}>
             {legalLinks.map(({ label, href }) => (
               <Link key={href} href={href} className="footer-link">
                 {label}
@@ -106,33 +108,32 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Social */}
         <div>
           <h3
             style={{
-              marginBottom: "16px",
+              marginBottom: "14px",
               fontWeight: 700,
-              fontSize: "14px",
+              fontSize: "13px",
               color: "var(--text-primary)",
               textTransform: "uppercase",
-              letterSpacing: "0.05em",
+              letterSpacing: "0.06em",
             }}
           >
             Connect
           </h3>
           <div style={{ display: "flex", gap: "14px", marginBottom: "14px" }}>
             <Instagram size={20} className="footer-icon" />
-            <Linkedin  size={20} className="footer-icon" />
-            <Github    size={20} className="footer-icon" />
+            <Linkedin size={20} className="footer-icon" />
+            <Github size={20} className="footer-icon" />
           </div>
-          <p className="muted" style={{ fontSize: "13px" }}>Built for the campus community.</p>
+          <p className="muted" style={{ fontSize: "13px" }}>Celebrating 25 Years of Academic &amp; Cultural Excellence.</p>
         </div>
       </div>
 
       <div
         style={{
           borderTop: "1px solid var(--border)",
-          padding: "18px 0",
+          padding: "16px 0",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -141,7 +142,7 @@ export default function Footer() {
         }}
       >
         <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>
-          © {new Date().getFullYear()} CampusHub. All rights reserved.
+          © {new Date().getFullYear()} CampusHub × CMR Institute of Technology, Bengaluru.
         </span>
         <span style={{ color: "var(--border)" }}>·</span>
         <Link href="/privacy" className="footer-link" style={{ fontSize: "13px" }}>

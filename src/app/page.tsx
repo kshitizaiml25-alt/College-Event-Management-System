@@ -1,127 +1,172 @@
 import Link from "next/link";
-import { ArrowRight, CalendarDays, Users, Zap } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarDays,
+  QrCode,
+  IndianRupee,
+  ShieldCheck,
+  GraduationCap,
+  HandHelping,
+  Sparkles,
+  Award,
+  Layers,
+} from "lucide-react";
 import EventCard from "@/components/EventCard";
+import HomeTopBar from "@/components/HomeTopBar";
 import { events } from "@/data/events";
 
 const stats = [
-  { label: "Events Hosted", value: "120+" },
-  { label: "Active Students", value: "5,000+" },
-  { label: "Colleges", value: "30+" },
-  { label: "Categories", value: "10+" },
+  { label: "Years of CMRIT", value: "25+" },
+  { label: "NAAC Accreditation", value: "A++" },
+  { label: "Odd Sem CoE Events", value: "40+" },
+  { label: "Active Student Clubs", value: "18+" },
 ];
 
-const featureData = [
-  { iconKey: "calendar", title: "Discover Events",       desc: "Browse campus events by category, date, or department — all in one place." },
-  { iconKey: "users",    title: "Connect & Collaborate", desc: "Network with peers, join clubs, and find teams for hackathons and competitions." },
-  { iconKey: "zap",      title: "Never Miss Out",        desc: "Get real-time updates and reminders so you're always in the loop." },
+const roleHighlights = [
+  {
+    icon: <GraduationCap size={26} />,
+    role: "For Students",
+    title: "USN Registration, ₹ UPI Pay & QR Passes",
+    desc: "Register with your USN and department, complete Rupee fee checkout, sync with Google Forms, and get an instant QR entry pass.",
+  },
+  {
+    icon: <HandHelping size={26} />,
+    role: "For Volunteers",
+    title: "Instant Gate QR & Code Verification",
+    desc: "Verify student Registration Codes or USNs at auditorium entrances, track attendance check-ins live, and manage fest shifts.",
+  },
+  {
+    icon: <ShieldCheck size={26} />,
+    role: "For Faculty & Admins",
+    title: "Live Console, Event Studio & Revenue",
+    desc: "Publish new department or club events, audit ₹ fee collections, filter participants by USN/branch, and export attendance sheets.",
+  },
 ];
 
-function FeatureIcon({ iconKey }: { iconKey: string }) {
-  if (iconKey === "calendar") return <CalendarDays size={28} />;
-  if (iconKey === "users")    return <Users size={28} />;
-  if (iconKey === "zap")      return <Zap size={28} />;
-  return null;
-}
+const clubs = [
+  "IEEE CMRIT SB & ComSoc",
+  "CodeChef CMRIT Chapter",
+  "GeeksforGeeks Club",
+  "I&E Cell & IIC",
+  "CoE-XAI & CoE-NLP",
+  "Makerspace & Robotics",
+  "Student Cultural Committee",
+  "NSS & Youth Red Cross (YRC)",
+];
 
 export default function HomePage() {
-  const featured = events.slice(0, 3);
+  const featured = events.slice(0, 6);
 
   return (
     <>
-      {/* ── Hero ── */}
-      <section
-        className="section-padding"
-        style={{
-          background: "radial-gradient(ellipse 80% 60% at 50% -10%, var(--hero-glow), transparent)",
-          textAlign: "center",
-        }}
-      >
+      {/* ── Hero + Institutional Top Corners (Top-Left CoE Calendar & Top-Right CMRIT Logo) ── */}
+      <section style={{ padding: "28px 0 68px" }}>
         <div className="container">
-          <span
-            style={{
-              display: "inline-block",
-              marginBottom: "20px",
-              padding: "6px 18px",
-              borderRadius: "999px",
-              background: "var(--hero-tag-bg)",
-              border: "1px solid var(--hero-tag-border)",
-              fontSize: "13px",
-              color: "var(--hero-tag-text)",
-              fontWeight: 600,
-            }}
-          >
-            🎓 Your Campus. Your Community.
-          </span>
+          <HomeTopBar />
 
-          <h1
-            className="section-heading"
-            style={{
-              fontSize: "clamp(36px, 6vw, 66px)",
-              marginBottom: "22px",
-              color: "var(--text-primary)",
-            }}
-          >
-            Discover &amp; Join <span className="gradient-text">Campus Events</span>
-            <br />Like Never Before
-          </h1>
+          <div style={{ textAlign: "center", maxWidth: "820px", margin: "0 auto" }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                marginBottom: "18px",
+                padding: "6px 16px",
+                borderRadius: "999px",
+                background: "var(--hero-tag-bg)",
+                border: "1px solid var(--hero-tag-border)",
+                fontSize: "12.5px",
+                color: "var(--hero-tag-text)",
+                fontWeight: 700,
+              }}
+            >
+              <Award size={14} /> Official Event Portal · CMR Institute of Technology, Bengaluru
+            </span>
 
-          <p
-            className="muted"
-            style={{
-              maxWidth: "580px",
-              margin: "0 auto 36px",
-              fontSize: "clamp(15px, 2vw, 18px)",
-            }}
-          >
-            CampusHub is the all-in-one platform for college students to discover events,
-            connect with peers, and make the most of campus life.
-          </p>
+            <h1
+              className="section-heading"
+              style={{
+                fontSize: "clamp(34px, 5.5vw, 60px)",
+                lineHeight: 1.12,
+                marginBottom: "18px",
+              }}
+            >
+              One Unified Campus Portal for{" "}
+              <span className="gradient-text">CMRIT Fests &amp; CoE Events</span>
+            </h1>
 
-          <div style={{ display: "flex", gap: "14px", justifyContent: "center", flexWrap: "wrap" }}>
-            <Link href="/events" className="primary-btn">
-              Explore Events <ArrowRight size={17} />
-            </Link>
-            <Link href="/signup" className="outline-btn">
-              Create Account
-            </Link>
+            <p
+              className="muted"
+              style={{
+                maxWidth: "640px",
+                margin: "0 auto 30px",
+                fontSize: "clamp(15px, 1.9vw, 17.5px)",
+              }}
+            >
+              Explore the 2026–2027 Calendar of Events, register with your USN across CampusHub &amp; Google Forms,
+              pay fees seamlessly in ₹, and receive verified QR Entry Passes.
+            </p>
+
+            <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", marginBottom: "26px" }}>
+              <Link href="/events" className="primary-btn">
+                Explore All Events <ArrowRight size={17} />
+              </Link>
+              <Link href="/calendar" className="outline-btn">
+                <CalendarDays size={16} /> CoE Calendar 2026–27
+              </Link>
+              <Link href="/login" className="outline-btn">
+                Student / Volunteer / Admin Login
+              </Link>
+            </div>
+
+            {/* Quick Capabilities Pill Strip */}
+            <div style={{ display: "flex", justifyContent: "center", gap: "18px", flexWrap: "wrap", fontSize: "12.5px", color: "var(--text-muted)", fontWeight: 600 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <QrCode size={14} style={{ color: "var(--primary)" }} /> Instant Scannable QR Tickets
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <IndianRupee size={14} style={{ color: "var(--primary)" }} /> UPI &amp; INR Fee Checkout
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Layers size={14} style={{ color: "var(--primary)" }} /> Dual Site + Google Form Sync
+              </span>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ── Stats ── */}
+      {/* ── Stats Strip ── */}
       <section
         style={{
-          background: "var(--surface-alt)",
+          background: "var(--surface)",
+          backdropFilter: "blur(14px)",
           borderTop: "1px solid var(--border)",
           borderBottom: "1px solid var(--border)",
-          transition: "background 0.25s, border-color 0.25s",
         }}
       >
         <div
           className="container"
-          style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))" }}
+          style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}
         >
           {stats.map((s, i) => (
             <div
               key={i}
               style={{
-                padding: "32px 20px",
+                padding: "28px 18px",
                 textAlign: "center",
                 borderRight: i < stats.length - 1 ? "1px solid var(--border)" : "none",
               }}
             >
               <div
+                className="gradient-text"
                 style={{
-                  fontSize: "clamp(26px, 4vw, 36px)",
+                  fontSize: "clamp(26px, 3.8vw, 36px)",
                   fontWeight: 800,
-                  background: "linear-gradient(90deg, #8b5cf6, #ec4899)",
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
                 }}
               >
                 {s.value}
               </div>
-              <div style={{ color: "var(--text-muted)", fontSize: "14px", marginTop: "4px" }}>
+              <div style={{ color: "var(--text-muted)", fontSize: "13px", fontWeight: 600, marginTop: "4px" }}>
                 {s.label}
               </div>
             </div>
@@ -129,7 +174,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Featured Events ── */}
+      {/* ── Featured CMRIT Events ── */}
       <section className="section-padding">
         <div className="container">
           <div
@@ -137,17 +182,17 @@ export default function HomePage() {
               display: "flex",
               alignItems: "flex-end",
               justifyContent: "space-between",
-              marginBottom: "40px",
+              marginBottom: "34px",
               flexWrap: "wrap",
               gap: "12px",
             }}
           >
             <div>
-              <p style={{ color: "var(--primary)", fontWeight: 600, marginBottom: "8px" }}>
-                📅 Upcoming Events
+              <p style={{ color: "var(--primary)", fontWeight: 700, fontSize: "13px", marginBottom: "6px" }}>
+                ODD SEMESTER 2026–2027 LINEUP
               </p>
               <h2 className="section-heading" style={{ margin: 0 }}>
-                Featured <span className="gradient-text">Events</span>
+                Upcoming <span className="gradient-text">CMRIT Events</span>
               </h2>
             </div>
             <Link
@@ -157,8 +202,8 @@ export default function HomePage() {
                 alignItems: "center",
                 gap: "6px",
                 color: "var(--primary)",
-                fontWeight: 600,
-                fontSize: "15px",
+                fontWeight: 700,
+                fontSize: "14px",
               }}
             >
               View all events <ArrowRight size={16} />
@@ -173,60 +218,79 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Why CampusHub ── */}
+      {/* ── Role-Based College Ecosystem ── */}
       <section
         className="section-padding"
         style={{
           background: "var(--surface-alt)",
           borderTop: "1px solid var(--border)",
           borderBottom: "1px solid var(--border)",
-          transition: "background 0.25s, border-color 0.25s",
         }}
       >
         <div className="container" style={{ textAlign: "center" }}>
-          <p style={{ color: "var(--primary)", fontWeight: 600, marginBottom: "8px" }}>
-            ✨ Why CampusHub?
+          <p style={{ color: "var(--primary)", fontWeight: 700, fontSize: "13px", marginBottom: "8px" }}>
+            <Sparkles size={13} style={{ display: "inline", marginRight: "5px" }} />
+            BUILT FOR EVERY CAMPUS STAKEHOLDER
           </p>
-          <h2 className="section-heading" style={{ marginBottom: "50px" }}>
-            Everything You Need to <span className="gradient-text">Stay Engaged</span>
+          <h2 className="section-heading" style={{ marginBottom: "42px" }}>
+            Dedicated Portals for <span className="gradient-text">Students, Volunteers &amp; Admins</span>
           </h2>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "28px" }}>
-            {featureData.map((f, i) => (
-              <div
-                key={i}
-                style={{
-                  background: "var(--card-bg)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "20px",
-                  padding: "36px 28px",
-                  boxShadow: "var(--card-shadow)",
-                  textAlign: "left",
-                  transition: "transform 0.25s, border-color 0.25s",
-                }}
-              >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "24px" }}>
+            {roleHighlights.map((item, i) => (
+              <div key={i} className="glass-card" style={{ padding: "32px 26px", textAlign: "left" }}>
                 <div
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    width: "56px",
-                    height: "56px",
-                    borderRadius: "14px",
-                    background: "rgba(124, 58, 237, 0.12)",
+                    width: "52px",
+                    height: "52px",
+                    borderRadius: "13px",
+                    background: "rgba(79, 70, 229, 0.12)",
                     color: "var(--primary)",
-                    marginBottom: "20px",
+                    marginBottom: "16px",
                   }}
                 >
-                  <FeatureIcon iconKey={f.iconKey} />
+                  {item.icon}
                 </div>
-                <h3 style={{ fontSize: "19px", fontWeight: 700, marginBottom: "10px", color: "var(--text-primary)" }}>
-                  {f.title}
+                <div style={{ fontSize: "11px", fontWeight: 800, color: "var(--primary)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "6px" }}>
+                  {item.role}
+                </div>
+                <h3 style={{ fontSize: "18px", fontWeight: 800, marginBottom: "10px", color: "var(--text-primary)" }}>
+                  {item.title}
                 </h3>
-                <p className="muted" style={{ fontSize: "14px" }}>
-                  {f.desc}
+                <p className="muted" style={{ fontSize: "13.5px", margin: 0 }}>
+                  {item.desc}
                 </p>
               </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Active CMRIT Clubs & Centers of Excellence ── */}
+      <section style={{ padding: "54px 0 18px" }}>
+        <div className="container" style={{ textAlign: "center" }}>
+          <p style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: "18px" }}>
+            Participating CMRIT Clubs, Societies &amp; Centers of Excellence
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", justifyContent: "center" }}>
+            {clubs.map((c) => (
+              <span
+                key={c}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "999px",
+                  background: "var(--surface)",
+                  border: "1px solid var(--border)",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {c}
+              </span>
             ))}
           </div>
         </div>
@@ -237,51 +301,69 @@ export default function HomePage() {
         <div className="container">
           <div
             style={{
-              borderRadius: "26px",
-              background: "linear-gradient(135deg, #7c3aed 0%, #db2777 100%)",
-              padding: "64px 36px",
+              borderRadius: "24px",
+              background: "linear-gradient(135deg, #4f46e5 0%, #6366f1 45%, #0284c7 100%)",
+              padding: "56px 32px",
               textAlign: "center",
-              boxShadow: "0 20px 60px rgba(124, 58, 237, 0.35)",
+              boxShadow: "0 20px 60px rgba(79, 70, 229, 0.3)",
             }}
           >
             <h2
               style={{
-                fontSize: "clamp(26px, 4vw, 44px)",
+                fontSize: "clamp(24px, 4vw, 40px)",
                 fontWeight: 800,
                 color: "white",
-                marginBottom: "14px",
+                marginBottom: "12px",
               }}
             >
-              Ready to Dive Into Campus Life?
+              Ready to Participate in CMRIT 2026–27?
             </h2>
             <p
               style={{
-                color: "rgba(255, 255, 255, 0.88)",
-                maxWidth: "520px",
-                margin: "0 auto 32px",
-                fontSize: "17px",
+                color: "rgba(255, 255, 255, 0.9)",
+                maxWidth: "540px",
+                margin: "0 auto 28px",
+                fontSize: "16px",
               }}
             >
-              Join thousands of students discovering fests, workshops, hackathons, and sports events.
+              Sign up with your CMRIT USN or Staff ID, explore events, complete registration in seconds, and get your verified QR pass.
             </p>
-            <Link
-              href="/signup"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "white",
-                color: "#7c3aed",
-                padding: "14px 28px",
-                borderRadius: "12px",
-                fontWeight: 700,
-                fontSize: "15px",
-                transition: "transform 0.2s, box-shadow 0.2s",
-                boxShadow: "0 6px 20px rgba(0, 0, 0, 0.15)",
-              }}
-            >
-              Get Started for Free <ArrowRight size={17} />
-            </Link>
+            <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+              <Link
+                href="/signup"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  background: "white",
+                  color: "#4338ca",
+                  padding: "13px 26px",
+                  borderRadius: "12px",
+                  fontWeight: 800,
+                  fontSize: "14.5px",
+                  boxShadow: "0 6px 20px rgba(0, 0, 0, 0.16)",
+                }}
+              >
+                Create Portal Account <ArrowRight size={16} />
+              </Link>
+              <Link
+                href="/events"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  background: "rgba(255,255,255,0.14)",
+                  color: "white",
+                  padding: "13px 24px",
+                  borderRadius: "12px",
+                  fontWeight: 700,
+                  fontSize: "14.5px",
+                  border: "1px solid rgba(255,255,255,0.28)",
+                }}
+              >
+                Browse Events
+              </Link>
+            </div>
           </div>
         </div>
       </section>

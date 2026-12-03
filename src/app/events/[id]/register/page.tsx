@@ -1,6 +1,7 @@
 import { events } from "@/data/events";
 import { notFound } from "next/navigation";
 import EventRegistrationForm from "@/components/EventRegistrationForm";
+import DynamicEventResolver from "@/components/DynamicEventResolver";
 import type { Metadata } from "next";
 
 export function generateStaticParams() {
@@ -10,22 +11,25 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const event = events.find((e) => e.id === id);
-  if (!event) return { title: "Register" };
+  if (!event) return { title: "Event Registration | CampusHub CMRIT" };
   return {
-    title: `Register for ${event.title} | CampusHub`,
-    description: `Official registration for ${event.title}. Register online to receive your entry ticket.`,
+    title: `Register for ${event.title} | CampusHub CMRIT`,
+    description: `Official CMRIT registration for ${event.title}. Register with USN, pay in INR if applicable, and receive your QR pass.`,
   };
 }
 
 export default async function EventRegisterPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const event = events.find((e) => e.id === id);
-  if (!event) notFound();
+
+  if (!event && !id.startsWith("custom-")) {
+    notFound();
+  }
 
   return (
-    <section className="section-padding" style={{ minHeight: "calc(100vh - 72px)", background: "var(--background)" }}>
+    <section className="section-padding" style={{ minHeight: "calc(100vh - 72px)" }}>
       <div className="container">
-        <EventRegistrationForm event={event} />
+        {event ? <EventRegistrationForm event={event} /> : <DynamicEventResolver eventId={id} mode="register" />}
       </div>
     </section>
   );

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { X, CheckCircle, ExternalLink, Copy, Check } from "lucide-react";
 import { addRegistration, isAlreadyRegistered } from "@/lib/registrations";
+import { getUser, canRegisterForEvents } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 
 interface Props {
@@ -72,6 +73,11 @@ export default function RegisterModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const eligibility = canRegisterForEvents(getUser());
+    if (!eligibility.allowed) {
+      showToast(eligibility.reason || "CMRIT USN (CR) required to register.", "error");
+      return;
+    }
     const errs = validate();
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
@@ -97,10 +103,17 @@ export default function RegisterModal({
       eventVenue,
       eventCategory,
       name: form.name,
+      usn: "CMRIT-QUICK",
       email: form.email,
       phone: form.phone,
+      department: "CMRIT",
+      semester: form.year,
       college: form.college,
       year: form.year,
+      feeAmount: 0,
+      paymentStatus: "free",
+      paymentMethod: "Free Entry",
+      transactionId: "QUICK-MODAL",
     });
 
     setLoading(false);

@@ -1,13 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle, Copy, Check, Ticket, AlertCircle, Calendar, MapPin, Tag } from "lucide-react";
+import QRCode from "qrcode";
+import {
+  ArrowLeft,
+  CheckCircle,
+  Ticket,
+  Calendar,
+  MapPin,
+  Mail,
+  ExternalLink,
+  IndianRupee,
+  CreditCard,
+  Smartphone,
+  ShieldCheck,
+  ArrowRight,
+  Lock,
+} from "lucide-react";
 import type { Event } from "@/data/events";
-import { addRegistration, isAlreadyRegistered } from "@/lib/registrations";
-import { getUser } from "@/lib/auth";
+import { addRegistration, isAlreadyRegistered, type Registration } from "@/lib/registrations";
+import { getUser, logoutUser, canRegisterForEvents, isCmritUsn, isSmvitUsn, type AuthUser } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
+import QrPass from "@/components/QrPass";
 
 interface Props {
   event: Event;
@@ -16,58 +31,158 @@ interface Props {
 const eventQuestions: Record<string, { label: string; options: string[] }> = {
   "1": {
     label: "Hackathon Track / Domain",
-    options: ["AI & Machine Learning", "Ed-Tech & Campus Tools", "HealthTech & Wellness", "Sustainability & Green Tech", "Open Innovation"],
+    options: [
+      "Agentic AI & Automation",
+      "FinTech & Digital India",
+      "HealthTech & MedTech",
+      "Smart Campus & Sustainability",
+      "Open Innovation",
+    ],
   },
   "2": {
-    label: "Performance / Participation Category",
-    options: ["Solo Singing / Vocal", "Group Dance", "Band / Instrumental Music", "Drama / Street Play", "General Audience Pass"],
+    label: "AURA'26 Participation Category",
+    options: [
+      "Battle of Bands / Instrumental",
+      "Group Dance / Choreography",
+      "Solo Singing / Classical",
+      "Street Play / Theatre",
+      "Fashion Walk & Fest Audience Pass",
+    ],
   },
   "3": {
-    label: "Current Programming / AI Knowledge Level",
-    options: ["Beginner (Learning Python)", "Intermediate (Built some projects)", "Advanced (Experience with ML / APIs)"],
+    label: "AI & Python Experience Level",
+    options: [
+      "Beginner (Python Basics)",
+      "Intermediate (Built Web/ML Mini Projects)",
+      "Advanced (LLMs, RAG & APIs)",
+    ],
   },
   "4": {
-    label: "Sports Competition Category",
-    options: ["Cricket Tournament", "Football Championship", "Basketball 3x3", "Athletics (100m / 400m)", "Badminton Singles/Doubles", "Chess Tournament"],
+    label: "SPARDHA'26 Sports Discipline",
+    options: [
+      "Cricket Tournament",
+      "Football Championship",
+      "Basketball 3x3",
+      "Athletics (100m / 400m / Relay)",
+      "Badminton Singles / Doubles",
+      "Chess Championship",
+    ],
   },
   "5": {
-    label: "Startup Idea Stage",
-    options: ["Early Concept / Idea Stage", "Working Prototype / MVP", "Launched with Early Users"],
+    label: "TEDx-CMRIT Delegate Interest",
+    options: [
+      "AI & Deep Tech",
+      "Entrepreneurship & Design",
+      "Arts, Culture & Leadership",
+      "Full Day Delegate Pass",
+    ],
   },
   "6": {
-    label: "Photography Theme Submission",
-    options: ["Campus Life Unseen", "Portraits of Campus", "Architectural Perspectives", "Abstract / Monochromatic"],
+    label: "Texplore-2026 Project Domain",
+    options: [
+      "IoT & Smart Automation",
+      "Robotics & Drones",
+      "Embedded Systems & VLSI",
+      "Visitor / Tech Enthusiast Pass",
+    ],
+  },
+  "7": {
+    label: "Hack-a-Matrix Problem Track",
+    options: [
+      "Predictive Analytics",
+      "Mathematical Optimization",
+      "Computer Vision & Imaging",
+    ],
+  },
+  "8": {
+    label: "Code Sprint Division",
+    options: [
+      "Div 1 (3rd & 4th Year / PG)",
+      "Div 2 (1st & 2nd Year)",
+    ],
   },
 };
 
 export default function EventRegistrationForm({ event }: Props) {
-  const router = useRouter();
   const { showToast } = useToast();
-  const currentUser = getUser();
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  const [step, setStep] = useState<"details" | "payment" | "confirmed">("details");
+  const [openGoogleFormOnSubmit, setOpenGoogleFormOnSubmit] = useState(true);
+  const [showEmbeddedForm, setShowEmbeddedForm] = useState(false);
 
   const [form, setForm] = useState({
-    name: currentUser ? `${currentUser.firstName} ${currentUser.lastName}` : "",
-    email: currentUser ? currentUser.email : "",
+    name: "",
+    usn: "",
+    email: "",
     phone: "",
-    college: currentUser?.college || "",
-    year: "1st Year",
+    department: "CSE",
+    semester: "5th Sem",
+    college: "CMR Institute of Technology, Bengaluru",
     eventSpecificAnswer: "",
   });
 
+  useEffect(() => {
+    function loadAuth() {
+      const u = getUser();
+      setCurrentUser(u);
+      if (u) {
+        setForm((prev) => ({
+          ...prev,
+          name: prev.name || `${u.firstName} ${u.lastName}`,
+          usn: prev.usn || u.usn || "",
+          email: prev.email || u.email,
+          department: u.department || prev.department,
+          college: u.college || prev.college,
+        }));
+      }
+      setHydrated(true);
+    }
+    loadAuth();
+    window.addEventListener("campushub:auth", loadAuth);
+    return () => window.removeEventListener("campushub:auth", loadAuth);
+  }, []);
+
+  // Rupee Payment state
+  const [paymentMethod, setPaymentMethod] = useState<"UPI" | "Card / NetBanking">("UPI");
+  const [upiQrUrl, setUpiQrUrl] = useState("");
+  const [utrNumber, setUtrNumber] = useState("");
+  const [cardLast4, setCardLast4] = useState("");
+
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [confirmationId, setConfirmationId] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [completedReg, setCompletedReg] = useState<Registration | null>(null);
+  const [emailStatus, setEmailStatus] = useState<{ sent: boolean; message?: string } | null>(null);
 
+  const isPaidEvent = event.fee > 0;
   const extraQuestion = eventQuestions[event.id] || {
     label: "Participation Category",
-    options: ["General Attendee", "Active Participant", "Volunteer"],
+    options: ["Active Participant", "Team Member", "General Attendee"],
   };
 
-  function validate() {
+  // Generate dynamic UPI Payment QR Code in Rupees when entering payment step
+  useEffect(() => {
+    if (isPaidEvent) {
+      const upiLink = `upi://pay?pa=cmrit.events@okicici&pn=CMRIT%20CampusHub&am=${event.fee}&cu=INR&tn=${encodeURIComponent(
+        `${event.title} (${form.usn || "CMRIT"})`
+      )}`;
+      QRCode.toDataURL(upiLink, { width: 200, margin: 2 })
+        .then(setUpiQrUrl)
+        .catch(() => setUpiQrUrl(""));
+    }
+  }, [isPaidEvent, event.fee, event.title, form.usn]);
+
+  function validateDetails() {
     const errs: Record<string, string> = {};
     if (!form.name.trim()) errs.name = "Full Name is required.";
+    if (!form.usn.trim() || form.usn.trim().length < 5) {
+      errs.usn = "Valid CMRIT USN is required (e.g. 1CR23CS045).";
+    } else if (!isCmritUsn(form.usn)) {
+      errs.usn = isSmvitUsn(form.usn)
+        ? `SMVIT USN (${form.usn.toUpperCase()}) cannot register. Only CMRIT students (USN containing "CR") are eligible.`
+        : `Invalid USN (${form.usn.toUpperCase()}). Only CMRIT USNs containing "CR" (e.g. 1CR23CS045) can register.`;
+    }
     if (!form.email.trim()) {
       errs.email = "Email Address is required.";
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
@@ -76,33 +191,82 @@ export default function EventRegistrationForm({ event }: Props) {
     if (!form.phone.trim()) {
       errs.phone = "Contact Phone Number is required.";
     } else if (!/^[6-9]\d{9}$/.test(form.phone.replace(/\s/g, ""))) {
-      errs.phone = "Enter a valid 10-digit mobile number.";
+      errs.phone = "Enter a valid 10-digit Indian mobile number.";
     }
-    if (!form.college.trim()) errs.college = "College / University Name is required.";
-    if (!form.year) errs.year = "Select your year of study.";
+    if (!form.department) errs.department = "Department is required.";
+    if (!form.semester) errs.semester = "Semester is required.";
+    if (!form.college.trim()) errs.college = "Institution Name is required.";
     if (!form.eventSpecificAnswer) errs.eventSpecificAnswer = "Please select an option.";
     return errs;
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleDetailsContinue(e: React.FormEvent) {
     e.preventDefault();
-    const errs = validate();
+    const errs = validateDetails();
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
-      showToast("Please fill all required fields correctly.", "error");
+      showToast("Please complete all required details including USN.", "error");
       return;
     }
 
-    if (isAlreadyRegistered(event.id, form.email)) {
-      showToast("This email is already registered for this event.", "warning");
-      setErrors({ email: "This email is already registered for this event." });
+    if (isAlreadyRegistered(event.id, form.email, form.usn)) {
+      showToast("This Email or USN is already registered for this event.", "warning");
+      setErrors({ usn: "Email or USN already registered for this event." });
       return;
     }
 
     setErrors({});
-    setLoading(true);
 
-    await new Promise((res) => setTimeout(res, 800));
+    // Open Google Form synchronously on click if dual-sync is checked
+    if (openGoogleFormOnSubmit && event.formUrl) {
+      window.open(event.formUrl, "_blank", "noopener,noreferrer");
+    }
+
+    if (isPaidEvent) {
+      setStep("payment");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      finalizeRegistration("Free Entry", "FREE-CMRIT-2026");
+    }
+  }
+
+  async function handlePaymentSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (paymentMethod === "UPI") {
+      if (!utrNumber.trim() || utrNumber.trim().length < 8) {
+        setErrors({ utr: "Enter a valid UPI Reference / UTR ID (min 8 characters) or click Simulate UPI Payment." });
+        return;
+      }
+      await finalizeRegistration("UPI", utrNumber.trim().toUpperCase());
+    } else {
+      if (!cardLast4.trim() || cardLast4.trim().length < 4) {
+        setErrors({ card: "Enter last 4 digits of card or click Simulate Instant Payment." });
+        return;
+      }
+      await finalizeRegistration("Card / NetBanking", `CARD-${cardLast4.trim()}-${Date.now().toString().slice(-4)}`);
+    }
+  }
+
+  function simulateInstantPayment() {
+    const autoTxn =
+      paymentMethod === "UPI"
+        ? `UPI${Math.floor(100000000000 + Math.random() * 899999999999)}`
+        : `PG${Math.floor(10000000 + Math.random() * 89999999)}`;
+    if (paymentMethod === "UPI") {
+      setUtrNumber(autoTxn);
+    } else {
+      setCardLast4("4242");
+    }
+    setErrors({});
+    finalizeRegistration(paymentMethod, autoTxn);
+  }
+
+  async function finalizeRegistration(
+    method: "Free Entry" | "UPI" | "Card / NetBanking",
+    txnId: string
+  ) {
+    setLoading(true);
+    await new Promise((res) => setTimeout(res, 650));
 
     const reg = addRegistration({
       eventId: event.id,
@@ -111,102 +275,207 @@ export default function EventRegistrationForm({ event }: Props) {
       eventVenue: event.venue,
       eventCategory: event.category,
       name: form.name.trim(),
+      usn: form.usn.trim().toUpperCase(),
       email: form.email.trim(),
       phone: form.phone.trim(),
+      department: form.department,
+      semester: form.semester,
       college: form.college.trim(),
-      year: `${form.year} (${form.eventSpecificAnswer})`,
+      year: `${form.department} · ${form.semester} (${form.eventSpecificAnswer})`,
+      eventSpecificAnswer: form.eventSpecificAnswer,
+      feeAmount: event.fee,
+      paymentStatus: event.fee > 0 ? "paid" : "free",
+      paymentMethod: method,
+      transactionId: txnId,
     });
 
+    // Send confirmation email + QR pass via API
+    try {
+      const emailRes = await fetch("/api/send-ticket", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: reg.name,
+          studentUsn: reg.usn,
+          studentEmail: reg.email,
+          department: `${reg.department} (${reg.semester})`,
+          eventTitle: event.title,
+          eventDate: event.date,
+          eventVenue: event.venue,
+          eventCategory: event.category,
+          confirmationId: reg.registrationCode,
+          college: reg.college,
+          year: `${form.eventSpecificAnswer}`,
+          feeAmount: event.fee,
+          paymentMethod: method,
+          transactionId: txnId,
+        }),
+      });
+
+      const emailData = await emailRes.json();
+      if (emailData.emailSent) {
+        setEmailStatus({ sent: true, message: `Official QR Pass sent to ${reg.email}` });
+        showToast(`Registered! QR Ticket emailed to ${reg.email}`, "success");
+      } else {
+        setEmailStatus({ sent: false });
+        showToast(`Registration confirmed! Code: ${reg.registrationCode}`, "success");
+      }
+    } catch {
+      setEmailStatus({ sent: false });
+      showToast(`Registration confirmed! Code: ${reg.registrationCode}`, "success");
+    }
+
+    setCompletedReg(reg);
     setLoading(false);
-    setConfirmationId(reg.confirmationId);
-    setSubmitted(true);
-    showToast(`Registration confirmed for ${event.title}!`, "success");
+    setStep("confirmed");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function copyId() {
-    if (!confirmationId) return;
-    navigator.clipboard.writeText(confirmationId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
+  const eligibility = canRegisterForEvents(currentUser);
 
-  if (submitted && confirmationId) {
+  // Block registration UI if logged-in student does NOT have a CMRIT "CR" USN (e.g. SMVIT "MV")
+  if (hydrated && !eligibility.allowed) {
     return (
-      <div style={{ maxWidth: "640px", margin: "0 auto", padding: "40px 16px" }}>
-        <div
+      <div style={{ maxWidth: "660px", margin: "0 auto", padding: "24px 12px 60px" }}>
+        <Link
+          href={`/events/${event.id}`}
           style={{
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: "20px",
-            padding: "44px 36px",
-            textAlign: "center",
-            boxShadow: "var(--card-shadow)",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            color: "var(--text-muted)",
+            fontSize: "14px",
+            marginBottom: "18px",
           }}
         >
-          <CheckCircle size={64} style={{ color: "#16a34a", margin: "0 auto 20px" }} />
-          <h1 style={{ fontSize: "26px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "8px" }}>
-            Response Recorded! 🎉
+          <ArrowLeft size={16} /> Back to Event Details
+        </Link>
+
+        <div
+          className="glass-card"
+          style={{
+            padding: "36px 28px",
+            borderTop: "6px solid #ef4444",
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              width: "60px",
+              height: "60px",
+              borderRadius: "50%",
+              background: "rgba(239, 68, 68, 0.12)",
+              color: "#ef4444",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginBottom: "16px",
+            }}
+          >
+            <Lock size={28} />
+          </div>
+
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "10px" }}>
+            Event Registration Restricted to CMRIT Students
           </h1>
-          <p style={{ color: "var(--text-muted)", fontSize: "15px", marginBottom: "26px" }}>
-            Your registration for <strong>{event.title}</strong> has been successfully confirmed.
+          <p className="muted" style={{ fontSize: "14.5px", maxWidth: "520px", margin: "0 auto 18px" }}>
+            {eligibility.reason}
           </p>
 
-          {/* Ticket Card */}
           <div
             style={{
               background: "var(--surface-alt)",
-              border: "1px dashed var(--border)",
-              borderRadius: "16px",
-              padding: "24px",
-              marginBottom: "28px",
+              border: "1px solid var(--border)",
+              borderRadius: "12px",
+              padding: "14px 18px",
+              marginBottom: "24px",
+              fontSize: "13px",
+              color: "var(--text-secondary)",
+              display: "inline-block",
               textAlign: "left",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-              <span style={{ fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--primary)", fontWeight: 700 }}>
-                Official Confirmation Ticket
-              </span>
-              <button
-                onClick={copyId}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  fontSize: "12px",
-                  color: "var(--primary)",
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontWeight: 600,
-                }}
-              >
-                {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy ID</>}
-              </button>
-            </div>
-
-            <div style={{ fontFamily: "monospace", fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "0.06em", marginBottom: "14px" }}>
-              {confirmationId}
-            </div>
-
-            <hr style={{ borderColor: "var(--border)", margin: "14px 0" }} />
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", fontSize: "13px", color: "var(--text-secondary)" }}>
-              <div><strong>Attendee:</strong> {form.name}</div>
-              <div><strong>Email:</strong> {form.email}</div>
-              <div><strong>Event:</strong> {event.title}</div>
-              <div><strong>Category:</strong> {event.category}</div>
-              <div><strong>Date:</strong> {event.date}</div>
-              <div><strong>Venue:</strong> {event.venue}</div>
-            </div>
+            <div><strong>Signed In Account:</strong> {currentUser?.firstName} {currentUser?.lastName} ({currentUser?.email})</div>
+            <div><strong>Account USN:</strong> <span className="mono" style={{ color: "#ef4444", fontWeight: 700 }}>{currentUser?.usn}</span></div>
+            <div><strong>Requirement:</strong> USN must contain <span className="mono" style={{ color: "#16a34a", fontWeight: 700 }}>CR</span> (e.g. 1CR23CS045)</div>
           </div>
 
-          <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "28px" }}>
-            A copy of this ticket has been saved to your <strong>Student Dashboard</strong>. Please show this Confirmation ID at the event entrance desk.
+          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+            <Link href="/events" className="outline-btn">
+              Browse Events
+            </Link>
+            <Link href="/calendar" className="outline-btn">
+              View CoE Calendar
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                logoutUser();
+                showToast("Signed out. Sign in with a CMRIT (CR) USN to register.", "info");
+              }}
+              className="primary-btn"
+            >
+              Switch to CMRIT Account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── STEP 3: Confirmed Ticket + Scannable QR Code ──
+  if (step === "confirmed" && completedReg) {
+    return (
+      <div style={{ maxWidth: "740px", margin: "0 auto", padding: "24px 12px 60px" }}>
+        <div className="glass-card" style={{ padding: "36px 28px", textAlign: "center" }}>
+          <CheckCircle size={56} style={{ color: "#16a34a", margin: "0 auto 14px" }} />
+          <h1 style={{ fontSize: "26px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "6px" }}>
+            Registration Confirmed!
+          </h1>
+          <p className="muted" style={{ fontSize: "14px", marginBottom: "16px" }}>
+            Your seat for <strong>{event.title}</strong> is locked with USN{" "}
+            <strong className="mono">{completedReg.usn}</strong>.
           </p>
 
-          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", justifyContent: "center", gap: "10px", flexWrap: "wrap", marginBottom: "22px" }}>
+            {emailStatus?.sent ? (
+              <span style={pillGreen}>
+                <Mail size={14} /> QR Pass emailed to {completedReg.email}
+              </span>
+            ) : (
+              <span style={pillPrimary}>
+                <Ticket size={14} /> QR Pass saved to your Dashboard
+              </span>
+            )}
+            <a
+              href={event.formUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={pillOutline}
+            >
+              Official Google Form <ExternalLink size={13} />
+            </a>
+          </div>
+
+          <QrPass
+            registrationCode={completedReg.registrationCode}
+            eventTitle={completedReg.eventTitle}
+            eventCategory={completedReg.eventCategory}
+            eventDate={completedReg.eventDate}
+            eventVenue={completedReg.eventVenue}
+            name={completedReg.name}
+            usn={completedReg.usn}
+            email={completedReg.email}
+            department={completedReg.department}
+            semester={completedReg.semester}
+            feeAmount={completedReg.feeAmount}
+            paymentMethod={completedReg.paymentMethod}
+            transactionId={completedReg.transactionId}
+          />
+
+          <div className="no-print" style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
             <Link href="/dashboard" className="primary-btn">
-              Go to My Dashboard
+              Open My Dashboard
             </Link>
             <Link href="/events" className="outline-btn">
               Browse More Events
@@ -217,8 +486,223 @@ export default function EventRegistrationForm({ event }: Props) {
     );
   }
 
+  // ── STEP 2: Rupee (₹) Payment Gateway ──
+  if (step === "payment") {
+    return (
+      <div style={{ maxWidth: "640px", margin: "0 auto", padding: "20px 12px 60px" }}>
+        <button
+          type="button"
+          onClick={() => setStep("details")}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            color: "var(--text-muted)",
+            background: "none",
+            border: "none",
+            fontSize: "14px",
+            marginBottom: "18px",
+          }}
+        >
+          <ArrowLeft size={16} /> Edit Participant Details
+        </button>
+
+        <div className="glass-card" style={{ padding: "30px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", marginBottom: "20px", flexWrap: "wrap" }}>
+            <div>
+              <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--primary)", textTransform: "uppercase" }}>
+                Step 2 of 2 · Fee Payment (INR)
+              </span>
+              <h1 style={{ fontSize: "23px", fontWeight: 800, color: "var(--text-primary)", margin: "4px 0 4px" }}>
+                Complete Event Fee Payment
+              </h1>
+              <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
+                {form.name} · <span className="mono">{form.usn.toUpperCase()}</span>
+              </p>
+            </div>
+            <div
+              style={{
+                padding: "10px 16px",
+                borderRadius: "12px",
+                background: "rgba(79, 70, 229, 0.12)",
+                border: "1px solid rgba(79, 70, 229, 0.25)",
+                textAlign: "right",
+              }}
+            >
+              <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600 }}>Total Payable</div>
+              <div style={{ fontSize: "24px", fontWeight: 800, color: "var(--primary)", display: "flex", alignItems: "center" }}>
+                <IndianRupee size={20} /> {event.fee}
+              </div>
+            </div>
+          </div>
+
+          {/* Payment Summary Table */}
+          <div
+            style={{
+              background: "var(--surface-alt)",
+              borderRadius: "12px",
+              padding: "14px 16px",
+              border: "1px solid var(--border)",
+              marginBottom: "20px",
+              fontSize: "13px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+              <span style={{ color: "var(--text-muted)" }}>{event.title} Registration</span>
+              <strong style={{ color: "var(--text-primary)" }}>₹{event.fee}.00</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+              <span style={{ color: "var(--text-muted)" }}>CMRIT Student Platform Fee</span>
+              <span style={{ color: "#16a34a", fontWeight: 700 }}>₹0.00 (Waived)</span>
+            </div>
+            <hr style={{ borderColor: "var(--border)", margin: "8px 0" }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: "14px" }}>
+              <span>Net Payable (INR)</span>
+              <span style={{ color: "var(--primary)" }}>₹{event.fee}.00</span>
+            </div>
+          </div>
+
+          {/* Payment Method Switcher */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "20px" }}>
+            <button
+              type="button"
+              onClick={() => setPaymentMethod("UPI")}
+              style={{
+                padding: "12px",
+                borderRadius: "12px",
+                border: paymentMethod === "UPI" ? "2px solid var(--primary)" : "1px solid var(--border)",
+                background: paymentMethod === "UPI" ? "rgba(79, 70, 229, 0.1)" : "var(--surface)",
+                color: paymentMethod === "UPI" ? "var(--primary)" : "var(--text-secondary)",
+                fontWeight: 700,
+                fontSize: "13px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+              }}
+            >
+              <Smartphone size={16} /> UPI / QR (GPay, PhonePe)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaymentMethod("Card / NetBanking")}
+              style={{
+                padding: "12px",
+                borderRadius: "12px",
+                border: paymentMethod === "Card / NetBanking" ? "2px solid var(--primary)" : "1px solid var(--border)",
+                background: paymentMethod === "Card / NetBanking" ? "rgba(79, 70, 229, 0.1)" : "var(--surface)",
+                color: paymentMethod === "Card / NetBanking" ? "var(--primary)" : "var(--text-secondary)",
+                fontWeight: 700,
+                fontSize: "13px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+              }}
+            >
+              <CreditCard size={16} /> Card / NetBanking
+            </button>
+          </div>
+
+          <form onSubmit={handlePaymentSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            {paymentMethod === "UPI" ? (
+              <div
+                style={{
+                  background: "var(--surface-alt)",
+                  borderRadius: "14px",
+                  padding: "18px",
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  gap: "18px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                {upiQrUrl && (
+                  <div style={{ background: "#fff", padding: "10px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
+                    <img src={upiQrUrl} alt="UPI Payment QR" style={{ width: "135px", height: "135px", display: "block" }} />
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: "220px" }}>
+                  <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 4px" }}>
+                    Scan UPI QR to Pay ₹{event.fee}
+                  </p>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "0 0 12px" }}>
+                    College UPI ID: <strong className="mono">cmrit.events@okicici</strong>
+                  </p>
+                  <label style={questionLabelStyle}>Enter 12-Digit UPI UTR / Reference Number *</label>
+                  <input
+                    className="input-field mono"
+                    placeholder="e.g. 429812345678"
+                    value={utrNumber}
+                    onChange={(e) => {
+                      setUtrNumber(e.target.value);
+                      setErrors({});
+                    }}
+                  />
+                  {errors.utr && <p style={errorTextStyle}>{errors.utr}</p>}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  background: "var(--surface-alt)",
+                  borderRadius: "14px",
+                  padding: "18px",
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                <label style={questionLabelStyle}>Card Last 4 Digits / Bank Ref (Demo Verification)</label>
+                <input
+                  className="input-field mono"
+                  maxLength={4}
+                  placeholder="e.g. 4242"
+                  value={cardLast4}
+                  onChange={(e) => {
+                    setCardLast4(e.target.value);
+                    setErrors({});
+                  }}
+                />
+                {errors.card && <p style={errorTextStyle}>{errors.card}</p>}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "6px" }}>
+              <button
+                type="submit"
+                className="primary-btn"
+                disabled={loading}
+                style={{ flex: 1, minWidth: "200px" }}
+              >
+                {loading ? "Verifying Payment…" : `Verify ₹${event.fee} & Generate QR Pass`}
+              </button>
+
+              <button
+                type="button"
+                onClick={simulateInstantPayment}
+                disabled={loading}
+                className="outline-btn"
+                style={{ fontSize: "13px" }}
+              >
+                <ShieldCheck size={15} style={{ color: "#16a34a" }} /> Instant Test Pay ₹{event.fee}
+              </button>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11.5px", color: "var(--text-muted)", justifyContent: "center" }}>
+              <Lock size={12} /> Registration is confirmed only after ₹{event.fee} payment verification.
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // ── STEP 1: Participant Form + Dual Google Form Option ──
   return (
-    <div style={{ maxWidth: "680px", margin: "0 auto", padding: "20px 16px 60px" }}>
+    <div style={{ maxWidth: "720px", margin: "0 auto", padding: "18px 12px 60px" }}>
       <Link
         href={`/events/${event.id}`}
         style={{
@@ -227,175 +711,294 @@ export default function EventRegistrationForm({ event }: Props) {
           gap: "8px",
           color: "var(--text-muted)",
           fontSize: "14px",
-          marginBottom: "20px",
+          marginBottom: "18px",
         }}
       >
         <ArrowLeft size={16} /> Back to Event Details
       </Link>
 
-      <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-        {/* Header Form Card */}
+      {/* Dual Registration Banner: In-Site + Google Form */}
+      <div
+        className="glass-card"
+        style={{
+          padding: "16px 20px",
+          marginBottom: "18px",
+          borderLeft: "4px solid #0ea5e9",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "12px",
+        }}
+      >
+        <div>
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
+            Dual Registration: CampusHub Portal + Official Google Form
+          </div>
+          <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--text-muted)" }}>
+            Complete this form for your USN Verification, Rupee Payment &amp; QR Pass — we also sync with the Google Form.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setShowEmbeddedForm(!showEmbeddedForm)}
+            className="outline-btn"
+            style={{ padding: "7px 12px", fontSize: "12px" }}
+          >
+            {showEmbeddedForm ? "Hide Embedded Form" : "Preview Google Form Here"}
+          </button>
+          <a
+            href={event.formUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="primary-btn"
+            style={{ padding: "7px 13px", fontSize: "12px" }}
+          >
+            Open Google Form <ExternalLink size={13} />
+          </a>
+        </div>
+      </div>
+
+      {showEmbeddedForm && (
+        <div className="glass-card" style={{ padding: "14px", marginBottom: "20px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+            <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--primary)" }}>
+              Official Google Form Window ({event.title})
+            </span>
+            <a href={event.formUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", color: "var(--primary)", fontWeight: 600 }}>
+              Open in New Tab ↗
+            </a>
+          </div>
+          <iframe
+            src={event.formUrl}
+            title={`${event.title} Google Form`}
+            style={{ width: "100%", height: "420px", border: "1px solid var(--border)", borderRadius: "10px", background: "#fff" }}
+          />
+        </div>
+      )}
+
+      <form onSubmit={handleDetailsContinue} noValidate style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+        {/* Header Card */}
         <div
+          className="glass-card"
           style={{
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderTop: "8px solid var(--primary)",
-            borderRadius: "16px",
-            padding: "32px 28px",
-            boxShadow: "var(--card-shadow)",
+            borderTop: "6px solid var(--primary)",
+            padding: "28px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  padding: "4px 10px",
+                  borderRadius: "999px",
+                  background: "rgba(79, 70, 229, 0.14)",
+                  color: "var(--primary)",
+                }}
+              >
+                {event.category}
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>
+                {event.coeRef}
+              </span>
+            </div>
+
             <span
               style={{
-                fontSize: "11px",
-                fontWeight: 700,
-                padding: "3px 10px",
+                padding: "5px 12px",
                 borderRadius: "999px",
-                background: "rgba(124, 58, 237, 0.15)",
-                color: "var(--primary)",
+                fontSize: "12px",
+                fontWeight: 800,
+                background: isPaidEvent ? "rgba(245, 158, 11, 0.14)" : "rgba(16, 185, 129, 0.14)",
+                color: isPaidEvent ? "#d97706" : "#059669",
+                border: `1px solid ${isPaidEvent ? "rgba(245, 158, 11, 0.35)" : "rgba(16, 185, 129, 0.35)"}`,
               }}
             >
-              {event.category}
-            </span>
-            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-              Official College Registration
+              {isPaidEvent ? `Registration Fee: ₹${event.fee}` : "Free Registration (₹0)"}
             </span>
           </div>
 
-          <h1 style={{ fontSize: "clamp(24px, 4vw, 32px)", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 10px" }}>
-            {event.title} Registration
+          <h1 style={{ fontSize: "clamp(22px, 4vw, 30px)", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 10px" }}>
+            {event.title}
           </h1>
 
-          <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: 1.6, marginBottom: "18px" }}>
+          <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: 1.6, marginBottom: "16px" }}>
             {event.detailedDescription || event.description}
           </p>
 
-          <hr style={{ borderColor: "var(--border)", margin: "16px 0" }} />
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "13px", color: "var(--text-muted)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", fontSize: "13px", color: "var(--text-muted)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
               <Calendar size={14} style={{ color: "var(--primary)" }} /> {event.date}
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
               <MapPin size={14} style={{ color: "var(--primary)" }} /> {event.venue}
-            </div>
-          </div>
-
-          <div style={{ marginTop: "16px", fontSize: "12px", color: "#ef4444", fontWeight: 600 }}>
-            * Indicates required question
+            </span>
           </div>
         </div>
 
-        {/* Question 1: Full Name */}
-        <div style={questionCardStyle}>
-          <label style={questionLabelStyle}>
-            Full Name <span style={{ color: "#ef4444" }}>*</span>
-          </label>
-          <input
-            className="input-field"
-            placeholder="e.g. Aryan Mehta"
-            value={form.name}
-            onChange={(e) => {
-              setForm({ ...form, name: e.target.value });
-              setErrors({ ...errors, name: "" });
-            }}
-            style={errors.name ? { borderColor: "#ef4444" } : {}}
-          />
-          {errors.name && <p style={errorTextStyle}>{errors.name}</p>}
-        </div>
+        {/* Participant Name + USN */}
+        <div className="glass-card" style={{ padding: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "16px" }}>
+          <div>
+            <label style={questionLabelStyle}>
+              Full Name <span style={{ color: "#ef4444" }}>*</span>
+            </label>
+            <input
+              className="input-field"
+              placeholder="e.g. Aryan Kumar"
+              value={form.name}
+              onChange={(e) => {
+                setForm({ ...form, name: e.target.value });
+                setErrors({ ...errors, name: "" });
+              }}
+              style={errors.name ? { borderColor: "#ef4444" } : {}}
+            />
+            {errors.name && <p style={errorTextStyle}>{errors.name}</p>}
+          </div>
 
-        {/* Question 2: Email Address */}
-        <div style={questionCardStyle}>
-          <label style={questionLabelStyle}>
-            Email Address (for confirmation ticket) <span style={{ color: "#ef4444" }}>*</span>
-          </label>
-          <input
-            className="input-field"
-            type="email"
-            placeholder="you@college.edu"
-            value={form.email}
-            onChange={(e) => {
-              setForm({ ...form, email: e.target.value });
-              setErrors({ ...errors, email: "" });
-            }}
-            style={errors.email ? { borderColor: "#ef4444" } : {}}
-          />
-          <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "6px" }}>
-            Your official confirmation ID and entry badge will be linked to this email address.
-          </p>
-          {errors.email && <p style={errorTextStyle}>{errors.email}</p>}
-        </div>
-
-        {/* Question 3: Phone Number */}
-        <div style={questionCardStyle}>
-          <label style={questionLabelStyle}>
-            Contact Mobile Number <span style={{ color: "#ef4444" }}>*</span>
-          </label>
-          <input
-            className="input-field"
-            placeholder="10-digit number (e.g. 9876543210)"
-            value={form.phone}
-            onChange={(e) => {
-              setForm({ ...form, phone: e.target.value });
-              setErrors({ ...errors, phone: "" });
-            }}
-            style={errors.phone ? { borderColor: "#ef4444" } : {}}
-          />
-          {errors.phone && <p style={errorTextStyle}>{errors.phone}</p>}
-        </div>
-
-        {/* Question 4: College Name */}
-        <div style={questionCardStyle}>
-          <label style={questionLabelStyle}>
-            College / Institution Name <span style={{ color: "#ef4444" }}>*</span>
-          </label>
-          <input
-            className="input-field"
-            placeholder="e.g. Apex Institute of Technology"
-            value={form.college}
-            onChange={(e) => {
-              setForm({ ...form, college: e.target.value });
-              setErrors({ ...errors, college: "" });
-            }}
-            style={errors.college ? { borderColor: "#ef4444" } : {}}
-          />
-          {errors.college && <p style={errorTextStyle}>{errors.college}</p>}
-        </div>
-
-        {/* Question 5: Year of Study */}
-        <div style={questionCardStyle}>
-          <label style={questionLabelStyle}>
-            Current Year of Study <span style={{ color: "#ef4444" }}>*</span>
-          </label>
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "8px" }}>
-            {["1st Year", "2nd Year", "3rd Year", "4th Year", "Postgraduate / Alumni"].map((yr) => (
-              <label key={yr} style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "var(--text-primary)", cursor: "pointer" }}>
-                <input
-                  type="radio"
-                  name="year"
-                  value={yr}
-                  checked={form.year === yr}
-                  onChange={(e) => setForm({ ...form, year: e.target.value })}
-                  style={{ accentColor: "var(--primary)" }}
-                />
-                {yr}
-              </label>
-            ))}
+          <div>
+            <label style={questionLabelStyle}>
+              USN (University Seat Number — CMRIT &quot;CR&quot; Required) <span style={{ color: "#ef4444" }}>*</span>
+            </label>
+            <input
+              className="input-field mono"
+              placeholder="e.g. 1CR23CS045"
+              value={form.usn}
+              onChange={(e) => {
+                setForm({ ...form, usn: e.target.value.toUpperCase() });
+                setErrors({ ...errors, usn: "" });
+              }}
+              style={errors.usn ? { borderColor: "#ef4444" } : {}}
+            />
+            {!errors.usn && form.usn.trim().length >= 3 && !isCmritUsn(form.usn) && (
+              <p style={{ color: "#d97706", fontSize: "11.5px", marginTop: "6px", fontWeight: 600 }}>
+                {isSmvitUsn(form.usn)
+                  ? "SMVIT (MV) USN cannot register for CMRIT events. Only CR USNs allowed."
+                  : "CMRIT USN must contain 'CR' (e.g. 1CR23CS045) to register."}
+              </p>
+            )}
+            {errors.usn && <p style={errorTextStyle}>{errors.usn}</p>}
           </div>
         </div>
 
-        {/* Question 6: Event-Specific Question */}
-        <div style={questionCardStyle}>
+        {/* Email & Phone */}
+        <div className="glass-card" style={{ padding: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "16px" }}>
+          <div>
+            <label style={questionLabelStyle}>
+              Email Address (for QR Pass) <span style={{ color: "#ef4444" }}>*</span>
+            </label>
+            <input
+              className="input-field"
+              type="email"
+              placeholder="you@cmrit.ac.in"
+              value={form.email}
+              onChange={(e) => {
+                setForm({ ...form, email: e.target.value });
+                setErrors({ ...errors, email: "" });
+              }}
+              style={errors.email ? { borderColor: "#ef4444" } : {}}
+            />
+            {errors.email && <p style={errorTextStyle}>{errors.email}</p>}
+          </div>
+
+          <div>
+            <label style={questionLabelStyle}>
+              Mobile Number <span style={{ color: "#ef4444" }}>*</span>
+            </label>
+            <input
+              className="input-field"
+              placeholder="10-digit number (e.g. 9876543210)"
+              value={form.phone}
+              onChange={(e) => {
+                setForm({ ...form, phone: e.target.value });
+                setErrors({ ...errors, phone: "" });
+              }}
+              style={errors.phone ? { borderColor: "#ef4444" } : {}}
+            />
+            {errors.phone && <p style={errorTextStyle}>{errors.phone}</p>}
+          </div>
+        </div>
+
+        {/* Department, Semester & College */}
+        <div className="glass-card" style={{ padding: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px" }}>
+          <div>
+            <label style={questionLabelStyle}>Department / Branch *</label>
+            <select
+              className="input-field"
+              value={form.department}
+              onChange={(e) => setForm({ ...form, department: e.target.value })}
+              style={{ cursor: "pointer" }}
+            >
+              <option value="CSE">CSE</option>
+              <option value="ISE">ISE</option>
+              <option value="AIML">AIML / CSE-AIML</option>
+              <option value="AI&DS">AI &amp; DS</option>
+              <option value="ECE">ECE</option>
+              <option value="EEE">EEE</option>
+              <option value="MECH">Mechanical</option>
+              <option value="MBA">MBA</option>
+              <option value="MCA">MCA</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={questionLabelStyle}>Semester *</label>
+            <select
+              className="input-field"
+              value={form.semester}
+              onChange={(e) => setForm({ ...form, semester: e.target.value })}
+              style={{ cursor: "pointer" }}
+            >
+              {["1st Sem", "2nd Sem", "3rd Sem", "4th Sem", "5th Sem", "6th Sem", "7th Sem", "8th Sem", "PG (MBA/MCA)"].map(
+                (s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                )
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label style={questionLabelStyle}>College / Institution *</label>
+            <input
+              className="input-field"
+              value={form.college}
+              onChange={(e) => {
+                setForm({ ...form, college: e.target.value });
+                setErrors({ ...errors, college: "" });
+              }}
+              style={errors.college ? { borderColor: "#ef4444" } : {}}
+            />
+            {errors.college && <p style={errorTextStyle}>{errors.college}</p>}
+          </div>
+        </div>
+
+        {/* Event-Specific Question */}
+        <div className="glass-card" style={{ padding: "24px" }}>
           <label style={questionLabelStyle}>
             {extraQuestion.label} <span style={{ color: "#ef4444" }}>*</span>
           </label>
-          <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
-            Select your specific track or category for {event.title}:
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "8px" }}>
             {extraQuestion.options.map((opt) => (
-              <label key={opt} style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "var(--text-primary)", cursor: "pointer" }}>
+              <label
+                key={opt}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  fontSize: "14px",
+                  color: "var(--text-primary)",
+                  cursor: "pointer",
+                  padding: "8px 12px",
+                  borderRadius: "10px",
+                  background: form.eventSpecificAnswer === opt ? "rgba(79, 70, 229, 0.08)" : "var(--surface-alt)",
+                  border: form.eventSpecificAnswer === opt ? "1px solid var(--primary)" : "1px solid transparent",
+                }}
+              >
                 <input
                   type="radio"
                   name="eventSpecificAnswer"
@@ -414,21 +1017,48 @@ export default function EventRegistrationForm({ event }: Props) {
           {errors.eventSpecificAnswer && <p style={errorTextStyle}>{errors.eventSpecificAnswer}</p>}
         </div>
 
-        {/* Submit Bar */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" }}>
+        {/* Sync Google Form Toggle */}
+        <label
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            fontSize: "13px",
+            color: "var(--text-secondary)",
+            cursor: "pointer",
+            padding: "4px 6px",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={openGoogleFormOnSubmit}
+            onChange={(e) => setOpenGoogleFormOnSubmit(e.target.checked)}
+            style={{ accentColor: "var(--primary)" }}
+          />
+          <span>
+            Also open the official <strong>Google Form</strong> in a new tab when proceeding (Dual Site + Google Form sync)
+          </span>
+        </label>
+
+        {/* Submit / Proceed Bar */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
           <button
             type="submit"
             className="primary-btn"
             disabled={loading}
-            style={{
-              padding: "14px 32px",
-              fontSize: "15px",
-              fontWeight: 700,
-              opacity: loading ? 0.75 : 1,
-              cursor: loading ? "not-allowed" : "pointer",
-            }}
+            style={{ padding: "14px 28px", fontSize: "15px", fontWeight: 700 }}
           >
-            {loading ? "Recording Response…" : "Submit Registration"}
+            {loading ? (
+              "Processing…"
+            ) : isPaidEvent ? (
+              <>
+                Proceed to Pay ₹{event.fee} <ArrowRight size={16} />
+              </>
+            ) : (
+              <>
+                Complete Free Registration &amp; Get QR <ArrowRight size={16} />
+              </>
+            )}
           </button>
 
           <Link href={`/events/${event.id}`} style={{ fontSize: "14px", color: "var(--text-muted)" }}>
@@ -440,19 +1070,11 @@ export default function EventRegistrationForm({ event }: Props) {
   );
 }
 
-const questionCardStyle: React.CSSProperties = {
-  background: "var(--surface)",
-  border: "1px solid var(--border)",
-  borderRadius: "16px",
-  padding: "24px 28px",
-  boxShadow: "var(--card-shadow)",
-};
-
 const questionLabelStyle: React.CSSProperties = {
-  fontSize: "15px",
+  fontSize: "14px",
   fontWeight: 700,
   color: "var(--text-primary)",
-  marginBottom: "10px",
+  marginBottom: "8px",
   display: "block",
 };
 
@@ -460,4 +1082,43 @@ const errorTextStyle: React.CSSProperties = {
   color: "#ef4444",
   fontSize: "12px",
   marginTop: "6px",
+};
+
+const pillGreen: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  background: "rgba(34, 197, 94, 0.12)",
+  color: "#16a34a",
+  padding: "7px 14px",
+  borderRadius: "999px",
+  fontSize: "12.5px",
+  fontWeight: 700,
+  border: "1px solid rgba(34, 197, 94, 0.25)",
+};
+
+const pillPrimary: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  background: "rgba(79, 70, 229, 0.1)",
+  color: "var(--primary)",
+  padding: "7px 14px",
+  borderRadius: "999px",
+  fontSize: "12.5px",
+  fontWeight: 700,
+  border: "1px solid rgba(79, 70, 229, 0.25)",
+};
+
+const pillOutline: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  background: "var(--surface-alt)",
+  color: "var(--text-primary)",
+  padding: "7px 14px",
+  borderRadius: "999px",
+  fontSize: "12.5px",
+  fontWeight: 600,
+  border: "1px solid var(--border)",
 };

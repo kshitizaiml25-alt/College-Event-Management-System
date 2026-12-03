@@ -3,14 +3,32 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, Eye, EyeOff, ArrowRight, CheckCircle, Mail, User, Building, Lock } from "lucide-react";
-import { registerAccount } from "@/lib/auth";
+import {
+  CalendarDays,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  CheckCircle,
+  Mail,
+  User,
+  Building,
+  Lock,
+  GraduationCap,
+  HandHelping,
+  ShieldCheck,
+  IdCard,
+  AlertTriangle,
+} from "lucide-react";
+import { registerAccount, isCmritUsn, isSmvitUsn, type UserRole } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 
 interface FormData {
   firstName: string;
   lastName: string;
   email: string;
+  role: UserRole;
+  usn: string;
+  department: string;
   college: string;
   password: string;
   confirmPassword: string;
@@ -21,12 +39,20 @@ interface FormErrors {
   firstName?: string;
   lastName?: string;
   email?: string;
+  usn?: string;
+  department?: string;
   college?: string;
   password?: string;
   confirmPassword?: string;
   agreed?: string;
   general?: string;
 }
+
+const roles: { id: UserRole; label: string; icon: React.ReactNode }[] = [
+  { id: "student", label: "Student", icon: <GraduationCap size={15} /> },
+  { id: "volunteer", label: "Volunteer", icon: <HandHelping size={15} /> },
+  { id: "admin", label: "Admin", icon: <ShieldCheck size={15} /> },
+];
 
 export default function SignupPage() {
   const router = useRouter();
@@ -38,12 +64,18 @@ export default function SignupPage() {
     firstName: "",
     lastName: "",
     email: "",
-    college: "",
+    role: "student",
+    usn: "",
+    department: "CSE",
+    college: "CMR Institute of Technology, Bengaluru",
     password: "",
     confirmPassword: "",
     agreed: false,
   });
   const [errors, setErrors] = useState<FormErrors>({});
+
+  const showNonCmritNotice =
+    form.role === "student" && form.usn.trim().length >= 3 && !isCmritUsn(form.usn);
 
   function validate(): FormErrors {
     const e: FormErrors = {};
@@ -54,14 +86,20 @@ export default function SignupPage() {
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
       e.email = "Enter a valid email address.";
     }
+    if (!form.usn.trim()) {
+      e.usn = form.role === "admin" ? "Staff / Admin ID is required." : "USN (e.g. 1CR23CS045) is required.";
+    }
+    if (!form.department.trim()) e.department = "Select your department.";
     if (!form.college.trim()) e.college = "College name is required.";
     if (!form.password) {
       e.password = "Password is required.";
     } else if (form.password.length < 8) {
       e.password = "Password must be at least 8 characters.";
     }
-    if (form.password !== form.confirmPassword) {
-      e.confirmPassword = "Passwords do not match.";
+    if (!form.confirmPassword) {
+      e.confirmPassword = "Please confirm your password.";
+    } else if (form.password !== form.confirmPassword) {
+      e.confirmPassword = "Passwords do not match. Signup blocked until passwords match.";
     }
     if (!form.agreed) e.agreed = "You must accept the terms to continue.";
     return e;
@@ -72,21 +110,26 @@ export default function SignupPage() {
     const errs = validate();
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
+      if (errs.confirmPassword) {
+        showToast("Passwords do not match!", "error");
+      }
       return;
     }
     setErrors({});
     setLoading(true);
 
-    // Simulate standard network delay
-    await new Promise((res) => setTimeout(res, 700));
+    await new Promise((res) => setTimeout(res, 550));
 
-    // Register into the accounts database
     const result = registerAccount({
       firstName: form.firstName,
       lastName: form.lastName,
       email: form.email,
+      role: form.role,
+      usn: form.usn,
+      department: form.department,
       college: form.college,
       password: form.password,
+      confirmPassword: form.confirmPassword,
     });
 
     if (!result.success) {
@@ -94,6 +137,10 @@ export default function SignupPage() {
       const msg = result.error || "Registration failed.";
       if (msg.toLowerCase().includes("email")) {
         setErrors({ email: msg });
+      } else if (msg.toLowerCase().includes("usn")) {
+        setErrors({ usn: msg });
+      } else if (msg.toLowerCase().includes("password")) {
+        setErrors({ confirmPassword: msg });
       } else {
         setErrors({ general: msg });
       }
@@ -103,10 +150,14 @@ export default function SignupPage() {
 
     setLoading(false);
     setSuccess(true);
-    showToast("Account created successfully! Welcome to CampusHub.", "success");
+    if (form.role === "student" && !isCmritUsn(form.usn)) {
+      showToast("Account created (External USN). Note: Event registration requires CMRIT 'CR' USN.", "warning");
+    } else {
+      showToast("Account created successfully! Welcome to CampusHub CMRIT.", "success");
+    }
     setTimeout(() => {
       router.push("/dashboard");
-    }, 1800);
+    }, 1500);
   }
 
   function field(key: keyof FormData, value: string | boolean) {
@@ -121,17 +172,17 @@ export default function SignupPage() {
           minHeight: "calc(100vh - 76px)",
           display: "flex",
           alignItems: "center",
-          background: "var(--background)",
+          background: "transparent",
         }}
         className="section-padding"
       >
         <div className="container" style={{ maxWidth: "460px", textAlign: "center" }}>
           <CheckCircle size={64} style={{ color: "#16a34a", margin: "0 auto 20px" }} />
           <h2 style={{ fontSize: "26px", fontWeight: 800, marginBottom: "10px", color: "var(--text-primary)" }}>
-            Account Created! 🎉
+            Account Created!
           </h2>
           <p className="muted" style={{ marginBottom: "20px" }}>
-            Welcome to CampusHub! Taking you to your student dashboard…
+            Welcome to CampusHub × CMRIT! Redirecting to your {form.role} portal…
           </p>
           <div
             style={{
@@ -155,17 +206,15 @@ export default function SignupPage() {
         minHeight: "calc(100vh - 76px)",
         display: "flex",
         alignItems: "center",
-        background: "var(--background)",
-        transition: "background 0.25s",
+        background: "transparent",
       }}
       className="section-padding"
     >
-      <div className="container" style={{ maxWidth: "520px" }}>
-        {/* Logo */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "28px", justifyContent: "center" }}>
+      <div className="container" style={{ maxWidth: "560px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "24px", justifyContent: "center" }}>
           <span
             style={{
-              background: "linear-gradient(135deg, #7c3aed, #db2777)",
+              background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
               borderRadius: "10px",
               padding: "8px",
               display: "inline-flex",
@@ -174,38 +223,58 @@ export default function SignupPage() {
             <CalendarDays size={22} color="white" />
           </span>
           <span style={{ fontSize: "22px", fontWeight: 800, color: "var(--text-primary)" }}>
-            Campus<span style={{ color: "var(--primary)" }}>Hub</span>
+            Campus<span style={{ color: "var(--primary)" }}>Hub</span> × CMRIT
           </span>
         </div>
 
-        {/* Card */}
-        <div
-          style={{
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: "20px",
-            padding: "36px",
-            boxShadow: "var(--card-shadow)",
-            transition: "background 0.25s, border-color 0.25s",
-          }}
-        >
+        <div className="glass-card" style={{ padding: "34px" }}>
           <h1
             style={{
-              fontSize: "26px",
+              fontSize: "25px",
               fontWeight: 800,
               marginBottom: "6px",
               textAlign: "center",
               color: "var(--text-primary)",
             }}
           >
-            Create Account
+            Create Portal Account
           </h1>
-          <p className="muted" style={{ textAlign: "center", marginBottom: "28px", fontSize: "14px" }}>
-            Join thousands of students on CampusHub
+          <p className="muted" style={{ textAlign: "center", marginBottom: "22px", fontSize: "13px" }}>
+            Choose your role category (Student, Volunteer, or Admin)
           </p>
 
-          <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+          {/* Role Selector */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", marginBottom: "20px" }}>
+            {roles.map((r) => {
+              const active = form.role === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => field("role", r.id)}
+                  style={{
+                    padding: "10px 8px",
+                    borderRadius: "11px",
+                    border: active ? "2px solid var(--primary)" : "1px solid var(--border)",
+                    background: active ? "rgba(79, 70, 229, 0.12)" : "var(--surface-alt)",
+                    color: active ? "var(--primary)" : "var(--text-secondary)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    transition: "all 0.2s",
+                  }}
+                >
+                  {r.icon} {r.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
               <div>
                 <label style={labelStyle}>First Name</label>
                 <div style={{ position: "relative" }}>
@@ -214,21 +283,9 @@ export default function SignupPage() {
                     placeholder="Aryan"
                     value={form.firstName}
                     onChange={(e) => field("firstName", e.target.value)}
-                    style={{
-                      paddingLeft: "36px",
-                      ...(errors.firstName ? errorBorder : {}),
-                    }}
+                    style={{ paddingLeft: "36px", ...(errors.firstName ? errorBorder : {}) }}
                   />
-                  <User
-                    size={15}
-                    style={{
-                      position: "absolute",
-                      left: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      color: "var(--text-muted)",
-                    }}
-                  />
+                  <User size={15} style={iconLeftStyle} />
                 </div>
                 {errors.firstName && <p style={errorText}>{errors.firstName}</p>}
               </div>
@@ -246,62 +303,109 @@ export default function SignupPage() {
               </div>
             </div>
 
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div>
+                <label style={labelStyle}>
+                  {form.role === "admin" ? "Staff / Admin ID" : "USN (University Seat No.)"}
+                </label>
+                <div style={{ position: "relative" }}>
+                  <input
+                    className="input-field mono"
+                    placeholder={form.role === "admin" ? "CMRIT-FAC-09" : "1CR23CS045"}
+                    value={form.usn}
+                    onChange={(e) => field("usn", e.target.value.toUpperCase())}
+                    style={{ paddingLeft: "36px", ...(errors.usn ? errorBorder : {}) }}
+                  />
+                  <IdCard size={15} style={iconLeftStyle} />
+                </div>
+                {errors.usn && <p style={errorText}>{errors.usn}</p>}
+              </div>
+
+              <div>
+                <label style={labelStyle}>Department</label>
+                <select
+                  className="input-field"
+                  value={form.department}
+                  onChange={(e) => field("department", e.target.value)}
+                  style={{ cursor: "pointer" }}
+                >
+                  <option value="CSE">CSE</option>
+                  <option value="ISE">ISE</option>
+                  <option value="AIML">AIML / CSE-AIML</option>
+                  <option value="AI&DS">AI &amp; DS</option>
+                  <option value="ECE">ECE</option>
+                  <option value="EEE">EEE</option>
+                  <option value="MECH">Mechanical</option>
+                  <option value="MBA">MBA</option>
+                  <option value="MCA">MCA</option>
+                  <option value="Basic Sciences">Basic Sciences</option>
+                </select>
+              </div>
+            </div>
+
+            {showNonCmritNotice && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: "rgba(245, 158, 11, 0.12)",
+                  border: "1px solid rgba(245, 158, 11, 0.35)",
+                  color: "#d97706",
+                  fontSize: "12px",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "8px",
+                }}
+              >
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: "1px" }} />
+                <span>
+                  {isSmvitUsn(form.usn) ? (
+                    <>
+                      <strong>SMVIT (MV) USN detected:</strong> You can sign up and log in to browse CampusHub,{" "}
+                      <strong>but you will not be able to register for CMRIT events</strong> (only USNs containing{" "}
+                      <strong className="mono">CR</strong> are eligible).
+                    </>
+                  ) : (
+                    <>
+                      <strong>Non-CMRIT USN detected:</strong> Only students whose USN contains{" "}
+                      <strong className="mono">CR</strong> (CMRIT) can register for events. Other USNs can sign in for browsing only.
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
+
             <div>
-              <label style={labelStyle}>College Email</label>
+              <label style={labelStyle}>Email Address</label>
               <div style={{ position: "relative" }}>
                 <input
                   className="input-field"
                   type="email"
-                  placeholder="you@college.edu"
+                  placeholder="usn@cmrit.ac.in"
                   value={form.email}
                   onChange={(e) => field("email", e.target.value)}
-                  style={{
-                    paddingLeft: "36px",
-                    ...(errors.email ? errorBorder : {}),
-                  }}
+                  style={{ paddingLeft: "36px", ...(errors.email ? errorBorder : {}) }}
                 />
-                <Mail
-                  size={15}
-                  style={{
-                    position: "absolute",
-                    left: "12px",
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    color: "var(--text-muted)",
-                  }}
-                />
+                <Mail size={15} style={iconLeftStyle} />
               </div>
               {errors.email && <p style={errorText}>{errors.email}</p>}
             </div>
 
             <div>
-              <label style={labelStyle}>College / University</label>
+              <label style={labelStyle}>College / Institution</label>
               <div style={{ position: "relative" }}>
                 <input
                   className="input-field"
-                  placeholder="e.g. VTU Engineering College"
                   value={form.college}
                   onChange={(e) => field("college", e.target.value)}
-                  style={{
-                    paddingLeft: "36px",
-                    ...(errors.college ? errorBorder : {}),
-                  }}
+                  style={{ paddingLeft: "36px", ...(errors.college ? errorBorder : {}) }}
                 />
-                <Building
-                  size={15}
-                  style={{
-                    position: "absolute",
-                    left: "12px",
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    color: "var(--text-muted)",
-                  }}
-                />
+                <Building size={15} style={iconLeftStyle} />
               </div>
               {errors.college && <p style={errorText}>{errors.college}</p>}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
               <div>
                 <label style={labelStyle}>Password</label>
                 <div style={{ position: "relative" }}>
@@ -313,20 +417,11 @@ export default function SignupPage() {
                     onChange={(e) => field("password", e.target.value)}
                     style={{
                       paddingLeft: "36px",
-                      paddingRight: "36px",
+                      paddingRight: "34px",
                       ...(errors.password ? errorBorder : {}),
                     }}
                   />
-                  <Lock
-                    size={15}
-                    style={{
-                      position: "absolute",
-                      left: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      color: "var(--text-muted)",
-                    }}
-                  />
+                  <Lock size={15} style={iconLeftStyle} />
                   <button
                     type="button"
                     onClick={() => setShow(!show)}
@@ -340,7 +435,6 @@ export default function SignupPage() {
                       border: "none",
                       color: "var(--text-muted)",
                       padding: 0,
-                      cursor: "pointer",
                     }}
                   >
                     {show ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -350,11 +444,11 @@ export default function SignupPage() {
               </div>
 
               <div>
-                <label style={labelStyle}>Confirm</label>
+                <label style={labelStyle}>Confirm Password</label>
                 <input
                   className="input-field"
                   type={show ? "text" : "password"}
-                  placeholder="Re-enter"
+                  placeholder="Must match exactly"
                   value={form.confirmPassword}
                   onChange={(e) => field("confirmPassword", e.target.value)}
                   style={errors.confirmPassword ? errorBorder : {}}
@@ -399,7 +493,7 @@ export default function SignupPage() {
               className="primary-btn"
               disabled={loading}
               style={{
-                marginTop: "8px",
+                marginTop: "6px",
                 width: "100%",
                 opacity: loading ? 0.75 : 1,
                 cursor: loading ? "not-allowed" : "pointer",
@@ -411,13 +505,13 @@ export default function SignupPage() {
                 </>
               ) : (
                 <>
-                  Create Account <ArrowRight size={16} />
+                  Create {form.role.charAt(0).toUpperCase() + form.role.slice(1)} Account <ArrowRight size={16} />
                 </>
               )}
             </button>
           </form>
 
-          <p style={{ textAlign: "center", marginTop: "24px", fontSize: "14px", color: "var(--text-muted)" }}>
+          <p style={{ textAlign: "center", marginTop: "20px", fontSize: "14px", color: "var(--text-muted)" }}>
             Already have an account?{" "}
             <Link href="/login" style={{ color: "var(--primary)", fontWeight: 600 }}>
               Sign in
@@ -429,12 +523,20 @@ export default function SignupPage() {
   );
 }
 
+const iconLeftStyle: React.CSSProperties = {
+  position: "absolute",
+  left: "12px",
+  top: "50%",
+  transform: "translateY(-50%)",
+  color: "var(--text-muted)",
+};
+
 const labelStyle: React.CSSProperties = {
   fontSize: "13px",
   color: "var(--text-secondary)",
-  marginBottom: "8px",
+  marginBottom: "6px",
   display: "block",
-  fontWeight: 500,
+  fontWeight: 600,
 };
 
 const errorBorder: React.CSSProperties = {

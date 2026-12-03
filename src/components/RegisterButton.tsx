@@ -1,14 +1,25 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Ticket, ArrowRight } from "lucide-react";
+import { Ticket, ArrowRight, Lock } from "lucide-react";
 import type { Event } from "@/data/events";
+import { getUser, canRegisterForEvents } from "@/lib/auth";
 
 interface Props {
-  event: Pick<Event, "id" | "title" | "date" | "venue" | "category" | "formUrl" | "seats" | "registered">;
+  event: Pick<Event, "id" | "title" | "date" | "venue" | "category" | "formUrl" | "seats" | "registered" | "fee">;
 }
 
 export default function RegisterButton({ event }: Props) {
+  const [eligibility, setEligibility] = useState<{ allowed: boolean; reason?: string }>({ allowed: true });
+
+  useEffect(() => {
+    const sync = () => setEligibility(canRegisterForEvents(getUser()));
+    sync();
+    window.addEventListener("campushub:auth", sync);
+    return () => window.removeEventListener("campushub:auth", sync);
+  }, []);
+
   const isFull = event.registered >= event.seats;
 
   if (isFull) {
@@ -20,12 +31,38 @@ export default function RegisterButton({ event }: Props) {
           width: "100%",
           opacity: 0.6,
           cursor: "not-allowed",
-          background: "var(--border)",
-          color: "var(--text-muted)",
         }}
       >
         Registration Full
       </button>
+    );
+  }
+
+  if (!eligibility.allowed) {
+    return (
+      <div
+        style={{
+          padding: "12px 14px",
+          borderRadius: "12px",
+          background: "rgba(239, 68, 68, 0.1)",
+          border: "1px solid rgba(239, 68, 68, 0.3)",
+          color: "#ef4444",
+          fontSize: "12.5px",
+          fontWeight: 700,
+          textAlign: "center",
+          display: "flex",
+          flexDirection: "column",
+          gap: "6px",
+          alignItems: "center",
+        }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+          <Lock size={14} /> CMRIT USN (CR) Required
+        </span>
+        <span style={{ fontSize: "11.5px", fontWeight: 500, color: "var(--text-secondary)" }}>
+          External college students (e.g. MV / SMVIT) cannot register.
+        </span>
+      </div>
     );
   }
 
@@ -39,16 +76,13 @@ export default function RegisterButton({ event }: Props) {
         alignItems: "center",
         justifyContent: "center",
         gap: "8px",
-        padding: "13px 20px",
+        padding: "13px 18px",
         fontSize: "14px",
         fontWeight: 700,
-        borderRadius: "12px",
-        boxShadow: "0 6px 20px rgba(124, 58, 237, 0.35)",
-        textDecoration: "none",
       }}
     >
       <Ticket size={16} />
-      <span>Register for {event.title}</span>
+      <span>{event.fee > 0 ? `Register Now · ₹${event.fee}` : "Register Free & Get QR"}</span>
       <ArrowRight size={15} />
     </Link>
   );

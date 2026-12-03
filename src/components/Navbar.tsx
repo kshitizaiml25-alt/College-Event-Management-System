@@ -4,22 +4,23 @@ import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CalendarDays, Menu, X, ArrowRight, LogOut, ChevronDown, LayoutDashboard } from "lucide-react";
-import { getUser, logoutUser, getInitials, type AuthUser } from "@/lib/auth";
+import { getUser, logoutUser, getInitials, getRoleLabel, type AuthUser } from "@/lib/auth";
 import ThemeToggle from "@/components/ThemeToggle";
 
 const links = [
-  { name: "Home",    href: "/" },
-  { name: "Events",  href: "/events" },
-  { name: "About",   href: "/about" },
+  { name: "Home", href: "/" },
+  { name: "Events", href: "/events" },
+  { name: "CoE Calendar", href: "/calendar" },
+  { name: "About", href: "/about" },
   { name: "Contact", href: "/contact" },
 ];
 
 export default function Navbar() {
-  const router   = useRouter();
+  const router = useRouter();
   const pathname = usePathname();
-  const [open,     setOpen]     = useState(false);
+  const [open, setOpen] = useState(false);
   const [dropOpen, setDropOpen] = useState(false);
-  const [user,     setUser]     = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const dropRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -67,9 +68,9 @@ export default function Navbar() {
         top: 0,
         zIndex: 50,
         background: "var(--nav-bg)",
-        backdropFilter: "blur(16px)",
+        backdropFilter: "blur(18px)",
+        WebkitBackdropFilter: "blur(18px)",
         borderBottom: "1px solid var(--border)",
-        boxShadow: "0 1px 4px rgba(0, 0, 0, 0.05)",
         transition: "background 0.25s, border-color 0.25s",
       }}
     >
@@ -77,30 +78,36 @@ export default function Navbar() {
         className="container"
         style={{
           display: "flex",
-          height: "72px",
+          height: "70px",
           alignItems: "center",
           justifyContent: "space-between",
           gap: "16px",
         }}
       >
-        {/* Logo */}
+        {/* Brand */}
         <Link href="/" style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
           <span
             style={{
-              background: "linear-gradient(135deg, #7c3aed, #db2777)",
+              background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
               borderRadius: "10px",
               padding: "8px",
               display: "inline-flex",
+              boxShadow: "0 4px 12px rgba(79, 70, 229, 0.28)",
             }}
           >
-            <CalendarDays size={20} color="white" />
+            <CalendarDays size={19} color="white" />
           </span>
-          <span style={{ fontSize: "19px", fontWeight: 800, color: "var(--text-primary)" }}>
-            Campus<span style={{ color: "var(--primary)" }}>Hub</span>
-          </span>
+          <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.1 }}>
+            <span style={{ fontSize: "18px", fontWeight: 800, color: "var(--text-primary)" }}>
+              Campus<span style={{ color: "var(--primary)" }}>Hub</span>
+            </span>
+            <span style={{ fontSize: "10px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "0.06em" }}>
+              CMRIT BENGALURU
+            </span>
+          </div>
         </Link>
 
-        {/* Desktop nav links (hidden on mobile via CSS class) */}
+        {/* Desktop nav links */}
         <div className="nav-desktop-links">
           {links.map((link) => {
             const active = isActive(link.href);
@@ -110,7 +117,7 @@ export default function Navbar() {
                 href={link.href}
                 style={{
                   fontSize: "14px",
-                  fontWeight: active ? 600 : 500,
+                  fontWeight: active ? 700 : 500,
                   color: active ? "var(--primary)" : "var(--text-secondary)",
                   borderBottom: active ? "2px solid var(--primary)" : "2px solid transparent",
                   paddingBottom: "2px",
@@ -123,9 +130,8 @@ export default function Navbar() {
           })}
         </div>
 
-        {/* Desktop right (Theme toggle + auth) — hidden on mobile via CSS class */}
+        {/* Desktop right: SINGLE ThemeToggle + Auth */}
         <div className="nav-desktop-actions">
-          {/* Exactly ONE theme toggle on desktop */}
           <ThemeToggle />
 
           {user ? (
@@ -139,12 +145,9 @@ export default function Navbar() {
                   background: "var(--surface)",
                   border: "1px solid var(--border)",
                   borderRadius: "12px",
-                  padding: "6px 14px",
-                  cursor: "pointer",
+                  padding: "6px 12px",
                   transition: "0.2s",
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--primary)")}
-                onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
               >
                 <span
                   style={{
@@ -154,7 +157,7 @@ export default function Navbar() {
                     width: "30px",
                     height: "30px",
                     borderRadius: "50%",
-                    background: "linear-gradient(135deg,#7c3aed,#db2777)",
+                    background: "linear-gradient(135deg,#4f46e5,#0ea5e9)",
                     fontSize: "12px",
                     fontWeight: 700,
                     color: "white",
@@ -163,9 +166,14 @@ export default function Navbar() {
                 >
                   {getInitials(user.firstName, user.lastName)}
                 </span>
-                <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>
-                  {user.firstName}
-                </span>
+                <div style={{ textAlign: "left" }}>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.2 }}>
+                    {user.firstName}
+                  </div>
+                  <div style={{ fontSize: "10px", fontWeight: 700, color: "var(--primary)", textTransform: "uppercase" }}>
+                    {user.role}
+                  </div>
+                </div>
                 <ChevronDown
                   size={14}
                   style={{
@@ -182,29 +190,44 @@ export default function Navbar() {
                     position: "absolute",
                     top: "calc(100% + 10px)",
                     right: 0,
-                    minWidth: "230px",
+                    minWidth: "245px",
                     background: "var(--dropdown-bg)",
                     border: "1px solid var(--border)",
                     borderRadius: "14px",
                     padding: "8px",
-                    boxShadow: "0 16px 48px rgba(0,0,0,0.2)",
+                    boxShadow: "0 16px 48px rgba(0,0,0,0.22)",
                     zIndex: 100,
                   }}
                 >
                   <div
                     style={{
-                      padding: "10px 12px 14px",
+                      padding: "10px 12px 12px",
                       borderBottom: "1px solid var(--border)",
                       marginBottom: "6px",
                     }}
                   >
-                    <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "2px" }}>
-                      {user.firstName} {user.lastName}
-                    </p>
-                    <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>{user.email}</p>
-                    {user.college && (
-                      <p style={{ fontSize: "11px", color: "var(--primary)", marginTop: "4px" }}>
-                        {user.college}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2px" }}>
+                      <p style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+                        {user.firstName} {user.lastName}
+                      </p>
+                      <span
+                        style={{
+                          fontSize: "10px",
+                          fontWeight: 800,
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          background: "rgba(79, 70, 229, 0.14)",
+                          color: "var(--primary)",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {getRoleLabel(user.role)}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "2px 0" }}>{user.email}</p>
+                    {user.usn && (
+                      <p className="mono" style={{ fontSize: "11px", color: "var(--primary)", margin: "4px 0 0", fontWeight: 700 }}>
+                        ID: {user.usn}
                       </p>
                     )}
                   </div>
@@ -219,12 +242,15 @@ export default function Navbar() {
                       borderRadius: "8px",
                       color: "var(--text-primary)",
                       fontSize: "14px",
-                      transition: "0.15s",
+                      fontWeight: 600,
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-alt)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "none")}
                   >
-                    <LayoutDashboard size={15} style={{ color: "var(--primary)" }} /> My Dashboard
+                    <LayoutDashboard size={15} style={{ color: "var(--primary)" }} />
+                    {user.role === "admin"
+                      ? "Admin Console"
+                      : user.role === "volunteer"
+                      ? "Volunteer Desk"
+                      : "Student Dashboard"}
                   </Link>
                   <button
                     onClick={handleLogout}
@@ -239,12 +265,9 @@ export default function Navbar() {
                       border: "none",
                       color: "#ef4444",
                       fontSize: "14px",
-                      cursor: "pointer",
                       textAlign: "left",
-                      transition: "0.15s",
+                      fontWeight: 600,
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(239, 68, 68, 0.1)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "none")}
                   >
                     <LogOut size={15} /> Log Out
                   </button>
@@ -258,8 +281,8 @@ export default function Navbar() {
                 style={{
                   fontSize: "14px",
                   color: "var(--text-secondary)",
-                  fontWeight: 500,
-                  padding: "8px 14px",
+                  fontWeight: 600,
+                  padding: "8px 12px",
                 }}
               >
                 Login
@@ -267,15 +290,15 @@ export default function Navbar() {
               <Link
                 href="/signup"
                 className="primary-btn"
-                style={{ padding: "9px 18px", fontSize: "14px" }}
+                style={{ padding: "9px 16px", fontSize: "13px" }}
               >
-                Get Started <ArrowRight size={15} />
+                Get Started <ArrowRight size={14} />
               </Link>
             </>
           )}
         </div>
 
-        {/* Mobile controls (Theme toggle + hamburger) — ONLY visible on mobile screens <=768px */}
+        {/* Mobile controls */}
         <div className="nav-mobile-actions">
           <ThemeToggle />
           <button
@@ -300,13 +323,13 @@ export default function Navbar() {
       {/* Mobile menu dropdown */}
       {open && (
         <div
-          className="container md:hidden"
+          className="container"
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: "16px",
+            gap: "14px",
             borderTop: "1px solid var(--border)",
-            padding: "20px 0 24px",
+            padding: "18px 0 22px",
             background: "var(--nav-bg)",
           }}
         >
@@ -316,7 +339,7 @@ export default function Navbar() {
               href={link.href}
               style={{
                 color: isActive(link.href) ? "var(--primary)" : "var(--text-primary)",
-                fontWeight: isActive(link.href) ? 600 : 500,
+                fontWeight: isActive(link.href) ? 700 : 500,
                 fontSize: "15px",
               }}
             >
@@ -325,13 +348,13 @@ export default function Navbar() {
           ))}
 
           {user ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px", paddingTop: "8px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "8px" }}>
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: "12px",
-                  padding: "12px",
+                  padding: "10px 12px",
                   background: "var(--surface-alt)",
                   borderRadius: "12px",
                   border: "1px solid var(--border)",
@@ -342,30 +365,26 @@ export default function Navbar() {
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    width: "36px",
-                    height: "36px",
+                    width: "34px",
+                    height: "34px",
                     borderRadius: "50%",
-                    background: "linear-gradient(135deg,#7c3aed,#db2777)",
-                    fontSize: "14px",
+                    background: "linear-gradient(135deg,#4f46e5,#0ea5e9)",
+                    fontSize: "13px",
                     fontWeight: 700,
                     color: "white",
-                    flexShrink: 0,
                   }}
                 >
                   {getInitials(user.firstName, user.lastName)}
                 </span>
                 <div>
-                  <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>
-                    {user.firstName} {user.lastName}
+                  <p style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+                    {user.firstName} {user.lastName} ({user.role})
                   </p>
-                  <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>{user.email}</p>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: 0 }}>{user.email}</p>
                 </div>
               </div>
-              <Link
-                href="/dashboard"
-                style={{ color: "var(--primary)", fontWeight: 600, fontSize: "15px" }}
-              >
-                My Dashboard
+              <Link href="/dashboard" style={{ color: "var(--primary)", fontWeight: 700, fontSize: "14px" }}>
+                Open Dashboard
               </Link>
               <button
                 onClick={handleLogout}
@@ -376,7 +395,6 @@ export default function Navbar() {
                   color: "#ef4444",
                   background: "none",
                   border: "none",
-                  cursor: "pointer",
                   fontSize: "14px",
                   padding: 0,
                 }}
@@ -386,18 +404,10 @@ export default function Navbar() {
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "8px" }}>
-              <Link
-                href="/login"
-                className="outline-btn"
-                style={{ textAlign: "center", justifyContent: "center" }}
-              >
+              <Link href="/login" className="outline-btn" style={{ textAlign: "center" }}>
                 Login
               </Link>
-              <Link
-                href="/signup"
-                className="primary-btn"
-                style={{ textAlign: "center", justifyContent: "center" }}
-              >
+              <Link href="/signup" className="primary-btn" style={{ textAlign: "center" }}>
                 Get Started
               </Link>
             </div>
