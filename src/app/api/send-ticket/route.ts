@@ -20,6 +20,7 @@ export async function POST(req: Request) {
       feeAmount,
       paymentMethod,
       transactionId,
+      whatsappUrl,
     } = body;
 
     if (!studentEmail || !eventTitle || !confirmationId) {
@@ -128,6 +129,15 @@ export async function POST(req: Request) {
                         <td style="padding: 10px 14px; color: #16a34a; font-size: 13px; font-weight: 700;">${feeDisplay}</td>
                       </tr>
                     </table>
+                    ${
+                      whatsappUrl
+                        ? `<div style="margin-top: 18px; text-align: center;">
+                            <a href="${whatsappUrl}" style="display: inline-block; background-color: #16a34a; color: #ffffff; padding: 11px 22px; border-radius: 10px; font-size: 13px; font-weight: 700; text-decoration: none;">
+                              Join Official Event WhatsApp Group →
+                            </a>
+                          </div>`
+                        : ""
+                    }
                   </td>
                 </tr>
 

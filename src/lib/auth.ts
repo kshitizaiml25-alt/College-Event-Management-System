@@ -1,8 +1,12 @@
 // ─────────────────────────────────────────────────────────────
 //  CampusHub × CMRIT Authentication & Role Registry (LocalStorage)
 //  Supports: Student | Volunteer | Admin
-//  Enforces CMRIT USN ("CR") eligibility for event registration
+//  Enforces:
+//   1. Special Role Access Codes for Volunteer & Admin Login/Signup
+//   2. CMRIT USN ("CR") for internal events; Open to all colleges for Spardha & Cultural
 // ─────────────────────────────────────────────────────────────
+
+import { isOpenToExternalColleges, type Event } from "@/data/events";
 
 export type UserRole = "student" | "volunteer" | "admin";
 
@@ -11,7 +15,7 @@ export interface AuthUser {
   lastName: string;
   email: string;
   role: UserRole;
-  usn?: string; // University Seat Number (Student/Volunteer) or Staff ID (Admin)
+  usn?: string;
   department?: string;
   college?: string;
 }
@@ -31,6 +35,32 @@ export interface RegisteredUser {
 const ACTIVE_USER_KEY = "campushub_user";
 const ACCOUNTS_KEY = "campushub_accounts_v2";
 
+/** Consistent password / code hashing with salt */
+export function hashPassword(password: string): string {
+  let hash = 0;
+  const salted = `campushub_cmrit_salt_${password}_2026`;
+  for (let i = 0; i < salted.length; i++) {
+    const char = salted.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0;
+  }
+  return `ch2_${Math.abs(hash).toString(36)}`;
+}
+
+// Pre-computed salted hashes for Volunteer ("CMRIT-VOL-2026") and Admin ("CMRIT-ADM-2026")
+const VOLUNTEER_CODE_HASH = hashPassword("CMRIT-VOL-2026");
+const ADMIN_CODE_HASH = hashPassword("CMRIT-ADM-2026");
+
+/** Verify role-specific secret access code for Volunteer & Admin */
+export function verifyRoleAccessCode(role: UserRole, code?: string): boolean {
+  if (role === "student") return true;
+  if (!code || !code.trim()) return false;
+  const candidateHash = hashPassword(code.trim().toUpperCase());
+  if (role === "volunteer") return candidateHash === VOLUNTEER_CODE_HASH;
+  if (role === "admin") return candidateHash === ADMIN_CODE_HASH;
+  return false;
+}
+
 /** Check if a USN belongs to CMRIT (must contain "CR", e.g., 1CR23CS045) */
 export function isCmritUsn(usn?: string | null): boolean {
   if (!usn) return false;
@@ -43,25 +73,35 @@ export function isSmvitUsn(usn?: string | null): boolean {
   return usn.trim().toUpperCase().includes("MV");
 }
 
-/** Determine if the currently logged-in user is allowed to register for CMRIT events */
-export function canRegisterForEvents(user: AuthUser | null): { allowed: boolean; reason?: string } {
+/**
+ * Determine if the user can register for a specific event (or general internal events).
+ * Spardha & Cultural events allow external colleges (including SMVIT "MV" USNs).
+ */
+export function canRegisterForEvents(
+  user: AuthUser | null,
+  event?: Pick<Event, "category" | "allowExternalColleges" | "title">
+): { allowed: boolean; reason?: string } {
+  if (event && isOpenToExternalColleges(event)) {
+    return { allowed: true };
+  }
   if (!user) return { allowed: true };
+
   if (user.role === "student" && !isCmritUsn(user.usn)) {
     if (isSmvitUsn(user.usn)) {
       return {
         allowed: false,
-        reason: `SMVIT USN detected (${user.usn}). You are signed in for browsing, but event registration is restricted strictly to CMRIT students (USN must contain "CR").`,
+        reason: `SMVIT USN (${user.usn}) is signed in for browsing & Inter-College Cultural / SPARDHA'26 events. Internal CMRIT technical events require a "CR" USN.`,
       };
     }
     return {
       allowed: false,
-      reason: `Non-CMRIT USN (${user.usn || "Missing"}). Only CMRIT students whose USN contains "CR" (e.g. 1CR23CS045) can register for campus events.`,
+      reason: `External USN (${user.usn || "Missing"}) can register for SPARDHA'26 & Cultural Fests (AURA'26). Internal events are restricted to CMRIT "CR" USNs.`,
     };
   }
   return { allowed: true };
 }
 
-/** Pre-seeded demo accounts for CMRIT (Student, Volunteer, Admin) + SMVIT external student */
+/** Pre-seeded accounts for CMRIT & SMVIT external test */
 const DEFAULT_ACCOUNTS: RegisteredUser[] = [
   {
     firstName: "Aryan",
@@ -109,19 +149,7 @@ const DEFAULT_ACCOUNTS: RegisteredUser[] = [
   },
 ];
 
-/** Consistent password hashing with salt */
-export function hashPassword(password: string): string {
-  let hash = 0;
-  const salted = `campushub_cmrit_salt_${password}_2026`;
-  for (let i = 0; i < salted.length; i++) {
-    const char = salted.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return `ch2_${Math.abs(hash).toString(36)}`;
-}
-
-/** Retrieve all registered accounts from localStorage (ensuring default demo accounts exist) */
+/** Retrieve all registered accounts from localStorage */
 export function getAccounts(): RegisteredUser[] {
   if (typeof window === "undefined") return DEFAULT_ACCOUNTS;
   try {
@@ -135,7 +163,6 @@ export function getAccounts(): RegisteredUser[] {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(DEFAULT_ACCOUNTS));
       return DEFAULT_ACCOUNTS;
     }
-    // Merge any missing default demo accounts (e.g. smvit@mvit.edu) without overwriting user accounts
     const missingDefaults = DEFAULT_ACCOUNTS.filter(
       (def) => !parsed.some((p) => p.email.toLowerCase() === def.email.toLowerCase())
     );
@@ -150,12 +177,13 @@ export function getAccounts(): RegisteredUser[] {
   }
 }
 
-/** Register a new account with strict password match and duplicate check */
+/** Register a new account with strict password match and role access code enforcement */
 export function registerAccount(data: {
   firstName: string;
   lastName: string;
   email: string;
   role: UserRole;
+  accessCode?: string;
   usn: string;
   department: string;
   college: string;
@@ -164,6 +192,14 @@ export function registerAccount(data: {
 }): { success: boolean; error?: string; user?: AuthUser } {
   if (typeof window === "undefined") {
     return { success: false, error: "Cannot register on server" };
+  }
+
+  if (data.role !== "student" && !verifyRoleAccessCode(data.role, data.accessCode)) {
+    const roleName = data.role === "admin" ? "Admin" : "Volunteer";
+    return {
+      success: false,
+      error: `Invalid ${roleName} Authorization Code. Only authorized CMRIT ${roleName}s with a valid access code can create a ${roleName} account.`,
+    };
   }
 
   if (data.password !== data.confirmPassword) {
@@ -221,14 +257,23 @@ export function registerAccount(data: {
   return { success: true, user: authUser };
 }
 
-/** Authenticate user via Email OR USN: strict password + role verification */
+/** Authenticate user via Email OR USN: strict password, role, & Volunteer/Admin access code verification */
 export function authenticateUser(
   identifier: string,
   password: string,
-  selectedRole?: UserRole
+  selectedRole: UserRole = "student",
+  accessCode?: string
 ): { success: boolean; error?: string; user?: AuthUser } {
   if (typeof window === "undefined") {
     return { success: false, error: "Cannot authenticate on server" };
+  }
+
+  if (selectedRole !== "student" && !verifyRoleAccessCode(selectedRole, accessCode)) {
+    const roleName = selectedRole === "admin" ? "Admin" : "Volunteer";
+    return {
+      success: false,
+      error: `Invalid ${roleName} Special Access Code. Access denied.`,
+    };
   }
 
   const clean = identifier.trim().toLowerCase();
@@ -253,7 +298,7 @@ export function authenticateUser(
     };
   }
 
-  if (selectedRole && account.role !== selectedRole) {
+  if (account.role !== selectedRole) {
     const label = account.role.charAt(0).toUpperCase() + account.role.slice(1);
     return {
       success: false,
@@ -305,7 +350,6 @@ export function logoutUser(): void {
   }
 }
 
-/** Returns "AK" style initials */
 export function getInitials(first: string, last: string): string {
   const f = first ? first.charAt(0) : "";
   const l = last ? last.charAt(0) : "";

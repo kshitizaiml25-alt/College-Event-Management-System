@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   HandHelping,
   Info,
+  KeyRound,
 } from "lucide-react";
 import { authenticateUser, canRegisterForEvents, type UserRole } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
@@ -22,13 +23,14 @@ import { useToast } from "@/context/ToastContext";
 interface FormErrors {
   identifier?: string;
   password?: string;
+  accessCode?: string;
   general?: string;
 }
 
 const roles: { id: UserRole; label: string; desc: string; icon: React.ReactNode }[] = [
   { id: "student", label: "Student", desc: "Register & QR Pass", icon: <GraduationCap size={16} /> },
-  { id: "volunteer", label: "Volunteer", desc: "QR Check-in Desk", icon: <HandHelping size={16} /> },
-  { id: "admin", label: "Admin", desc: "Manage Events & ₹", icon: <ShieldCheck size={16} /> },
+  { id: "volunteer", label: "Volunteer", desc: "Code Protected", icon: <HandHelping size={16} /> },
+  { id: "admin", label: "Admin", desc: "Code Protected", icon: <ShieldCheck size={16} /> },
 ];
 
 export default function LoginPage() {
@@ -37,8 +39,10 @@ export default function LoginPage() {
   const [role, setRole] = useState<UserRole>("student");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [form, setForm] = useState({ identifier: "", password: "" });
+  const [form, setForm] = useState({ identifier: "", password: "", accessCode: "" });
   const [errors, setErrors] = useState<FormErrors>({});
+
+  const requiresSecretCode = role === "volunteer" || role === "admin";
 
   function validate(): FormErrors {
     const e: FormErrors = {};
@@ -47,6 +51,9 @@ export default function LoginPage() {
     }
     if (!form.password) {
       e.password = "Password is required.";
+    }
+    if (requiresSecretCode && !form.accessCode.trim()) {
+      e.accessCode = `Special ${role === "admin" ? "Admin" : "Volunteer"} Access Code is required.`;
     }
     return e;
   }
@@ -63,13 +70,15 @@ export default function LoginPage() {
 
     await new Promise((res) => setTimeout(res, 450));
 
-    const result = authenticateUser(form.identifier, form.password, role);
+    const result = authenticateUser(form.identifier, form.password, role, form.accessCode);
 
     if (!result.success) {
       setLoading(false);
       const msg = result.error || "Authentication failed.";
 
-      if (msg.toLowerCase().includes("no account")) {
+      if (msg.toLowerCase().includes("access code")) {
+        setErrors({ accessCode: msg });
+      } else if (msg.toLowerCase().includes("no account")) {
         setErrors({ identifier: msg });
       } else if (msg.toLowerCase().includes("password")) {
         setErrors({ password: msg });
@@ -86,7 +95,7 @@ export default function LoginPage() {
 
     if (!eligibility.allowed) {
       showToast(
-        `Signed in (${signedInUser.usn}). Event registration is locked to CMRIT (CR) USNs only.`,
+        `Signed in (${signedInUser.usn}). Eligible for SPARDHA'26 & Cultural events; internal CMRIT events locked.`,
         "warning"
       );
     } else {
@@ -102,9 +111,9 @@ export default function LoginPage() {
     setErrors((p) => ({ ...p, [key]: undefined, general: undefined }));
   }
 
-  function fillDemo(demoRole: UserRole, identifier: string, pass: string) {
-    setRole(demoRole);
-    setForm({ identifier, password: pass });
+  function fillStudentDemo(identifier: string, pass: string) {
+    setRole("student");
+    setForm({ identifier, password: pass, accessCode: "" });
     setErrors({});
   }
 
@@ -151,7 +160,7 @@ export default function LoginPage() {
             Portal Sign In
           </h1>
           <p className="muted" style={{ textAlign: "center", marginBottom: "20px", fontSize: "13px" }}>
-            Sign in with Email or USN and matching password
+            Select your category and verify credentials
           </p>
 
           {/* 3-Category Role Selector */}
@@ -209,12 +218,20 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div>
-              <label style={labelStyle}>College Email or USN</label>
+              <label style={labelStyle}>
+                {requiresSecretCode ? `${role === "admin" ? "Admin" : "Volunteer"} Email or ID` : "College Email or USN"}
+              </label>
               <div style={{ position: "relative" }}>
                 <input
                   className="input-field"
                   type="text"
-                  placeholder="student@cmrit.ac.in or 1CR23CS042 / 1MV23CS099"
+                  placeholder={
+                    role === "admin"
+                      ? "admin@cmrit.ac.in or Staff ID"
+                      : role === "volunteer"
+                      ? "volunteer@cmrit.ac.in or USN"
+                      : "student@cmrit.ac.in or 1CR23CS042 / 1MV23CS099"
+                  }
                   value={form.identifier}
                   onChange={(e) => field("identifier", e.target.value)}
                   style={{
@@ -234,15 +251,15 @@ export default function LoginPage() {
                 />
               </div>
               {errors.identifier && <p style={errorText}>{errors.identifier}</p>}
-              {isTypingMv && (
+              {isTypingMv && role === "student" && (
                 <div
                   style={{
                     marginTop: "8px",
                     padding: "8px 10px",
                     borderRadius: "8px",
-                    background: "rgba(245, 158, 11, 0.12)",
-                    border: "1px solid rgba(245, 158, 11, 0.35)",
-                    color: "#d97706",
+                    background: "rgba(14, 165, 233, 0.12)",
+                    border: "1px solid rgba(14, 165, 233, 0.35)",
+                    color: "#0284c7",
                     fontSize: "11.5px",
                     display: "flex",
                     alignItems: "flex-start",
@@ -251,8 +268,8 @@ export default function LoginPage() {
                 >
                   <Info size={14} style={{ flexShrink: 0, marginTop: "1px" }} />
                   <span>
-                    SMVIT (<strong>MV</strong>) USN detected: you can sign in to view the site, but you{" "}
-                    <strong>cannot register</strong> for CMRIT events (CMRIT <strong>CR</strong> USN required).
+                    SMVIT (<strong>MV</strong>) USN detected: you can sign in and register for{" "}
+                    <strong>SPARDHA&apos;26 (Sports) &amp; Cultural Fests (AURA&apos;26)</strong>. Internal CMRIT tech events require a <strong>CR</strong> USN.
                   </span>
                 </div>
               )}
@@ -309,6 +326,48 @@ export default function LoginPage() {
               {errors.password && <p style={errorText}>{errors.password}</p>}
             </div>
 
+            {requiresSecretCode && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  background: "rgba(79, 70, 229, 0.08)",
+                  border: "1px solid rgba(79, 70, 229, 0.25)",
+                }}
+              >
+                <label style={{ ...labelStyle, color: "var(--primary)", marginBottom: "6px" }}>
+                  Special {role === "admin" ? "Admin" : "Volunteer"} Secret Access Code *
+                </label>
+                <div style={{ position: "relative" }}>
+                  <input
+                    className="input-field mono"
+                    type="password"
+                    placeholder={`Enter confidential ${role} passkey`}
+                    value={form.accessCode}
+                    onChange={(e) => field("accessCode", e.target.value)}
+                    style={{
+                      paddingLeft: "38px",
+                      ...(errors.accessCode ? errorBorder : {}),
+                    }}
+                  />
+                  <KeyRound
+                    size={16}
+                    style={{
+                      position: "absolute",
+                      left: "12px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--primary)",
+                    }}
+                  />
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
+                  Issued privately to verified CMRIT {role === "admin" ? "faculty & core admins" : "event volunteers"}.
+                </p>
+                {errors.accessCode && <p style={errorText}>{errors.accessCode}</p>}
+              </div>
+            )}
+
             <button
               type="submit"
               className="primary-btn"
@@ -330,7 +389,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Quick Demo Credentials */}
+          {/* Student Demo Buttons Only (Volunteer/Admin are confidential code-protected) */}
           <div
             style={{
               marginTop: "22px",
@@ -343,36 +402,22 @@ export default function LoginPage() {
           >
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "8px" }}>
               <Sparkles size={13} style={{ color: "var(--primary)" }} />
-              Demo Accounts (CMRIT &amp; SMVIT Test)
+              Student Demo Accounts
             </div>
             <div style={{ display: "flex", gap: "7px", flexWrap: "wrap" }}>
               <button
                 type="button"
-                onClick={() => fillDemo("student", "1CR23CS042", "password123")}
+                onClick={() => fillStudentDemo("1CR23CS042", "password123")}
                 style={demoBtnStyle}
               >
                 CMRIT Student (1CR)
               </button>
               <button
                 type="button"
-                onClick={() => fillDemo("student", "1MV23CS099", "password123")}
-                style={{ ...demoBtnStyle, color: "#d97706" }}
+                onClick={() => fillStudentDemo("1MV23CS099", "password123")}
+                style={{ ...demoBtnStyle, color: "#0284c7" }}
               >
                 SMVIT Student (1MV)
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo("volunteer", "volunteer@cmrit.ac.in", "volunteer123")}
-                style={demoBtnStyle}
-              >
-                Volunteer Demo
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo("admin", "admin@cmrit.ac.in", "admin123")}
-                style={demoBtnStyle}
-              >
-                Admin Demo
               </button>
             </div>
           </div>
@@ -393,7 +438,7 @@ const demoBtnStyle: React.CSSProperties = {
   background: "var(--surface-solid)",
   border: "1px solid var(--border)",
   borderRadius: "7px",
-  padding: "5px 9px",
+  padding: "5px 10px",
   fontSize: "11px",
   color: "var(--primary)",
   fontWeight: 700,

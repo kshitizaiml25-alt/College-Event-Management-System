@@ -17,7 +17,8 @@ import {
   HandHelping,
   ShieldCheck,
   IdCard,
-  AlertTriangle,
+  Info,
+  KeyRound,
 } from "lucide-react";
 import { registerAccount, isCmritUsn, isSmvitUsn, type UserRole } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
@@ -27,6 +28,7 @@ interface FormData {
   lastName: string;
   email: string;
   role: UserRole;
+  accessCode: string;
   usn: string;
   department: string;
   college: string;
@@ -39,6 +41,7 @@ interface FormErrors {
   firstName?: string;
   lastName?: string;
   email?: string;
+  accessCode?: string;
   usn?: string;
   department?: string;
   college?: string;
@@ -65,6 +68,7 @@ export default function SignupPage() {
     lastName: "",
     email: "",
     role: "student",
+    accessCode: "",
     usn: "",
     department: "CSE",
     college: "CMR Institute of Technology, Bengaluru",
@@ -74,7 +78,8 @@ export default function SignupPage() {
   });
   const [errors, setErrors] = useState<FormErrors>({});
 
-  const showNonCmritNotice =
+  const requiresSecretCode = form.role === "volunteer" || form.role === "admin";
+  const showExternalNotice =
     form.role === "student" && form.usn.trim().length >= 3 && !isCmritUsn(form.usn);
 
   function validate(): FormErrors {
@@ -85,6 +90,9 @@ export default function SignupPage() {
       e.email = "Email is required.";
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
       e.email = "Enter a valid email address.";
+    }
+    if (requiresSecretCode && !form.accessCode.trim()) {
+      e.accessCode = `Special ${form.role === "admin" ? "Admin" : "Volunteer"} Secret Code is required.`;
     }
     if (!form.usn.trim()) {
       e.usn = form.role === "admin" ? "Staff / Admin ID is required." : "USN (e.g. 1CR23CS045) is required.";
@@ -112,6 +120,8 @@ export default function SignupPage() {
       setErrors(errs);
       if (errs.confirmPassword) {
         showToast("Passwords do not match!", "error");
+      } else if (errs.accessCode) {
+        showToast(errs.accessCode, "error");
       }
       return;
     }
@@ -125,6 +135,7 @@ export default function SignupPage() {
       lastName: form.lastName,
       email: form.email,
       role: form.role,
+      accessCode: form.accessCode,
       usn: form.usn,
       department: form.department,
       college: form.college,
@@ -135,7 +146,9 @@ export default function SignupPage() {
     if (!result.success) {
       setLoading(false);
       const msg = result.error || "Registration failed.";
-      if (msg.toLowerCase().includes("email")) {
+      if (msg.toLowerCase().includes("authorization code")) {
+        setErrors({ accessCode: msg });
+      } else if (msg.toLowerCase().includes("email")) {
         setErrors({ email: msg });
       } else if (msg.toLowerCase().includes("usn")) {
         setErrors({ usn: msg });
@@ -151,7 +164,7 @@ export default function SignupPage() {
     setLoading(false);
     setSuccess(true);
     if (form.role === "student" && !isCmritUsn(form.usn)) {
-      showToast("Account created (External USN). Note: Event registration requires CMRIT 'CR' USN.", "warning");
+      showToast("Account created! Eligible for SPARDHA'26 & Cultural Fests.", "info");
     } else {
       showToast("Account created successfully! Welcome to CampusHub CMRIT.", "success");
     }
@@ -240,7 +253,7 @@ export default function SignupPage() {
             Create Portal Account
           </h1>
           <p className="muted" style={{ textAlign: "center", marginBottom: "22px", fontSize: "13px" }}>
-            Choose your role category (Student, Volunteer, or Admin)
+            Choose your role category (Volunteer &amp; Admin require authorization code)
           </p>
 
           {/* Role Selector */}
@@ -251,7 +264,10 @@ export default function SignupPage() {
                 <button
                   key={r.id}
                   type="button"
-                  onClick={() => field("role", r.id)}
+                  onClick={() => {
+                    field("role", r.id);
+                    setErrors({});
+                  }}
                   style={{
                     padding: "10px 8px",
                     borderRadius: "11px",
@@ -274,6 +290,36 @@ export default function SignupPage() {
           </div>
 
           <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+            {requiresSecretCode && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  background: "rgba(79, 70, 229, 0.08)",
+                  border: "1px solid rgba(79, 70, 229, 0.28)",
+                }}
+              >
+                <label style={{ ...labelStyle, color: "var(--primary)", marginBottom: "6px" }}>
+                  Special {form.role === "admin" ? "Admin" : "Volunteer"} Secret Access Code *
+                </label>
+                <div style={{ position: "relative" }}>
+                  <input
+                    className="input-field mono"
+                    type="password"
+                    placeholder={`Enter confidential ${form.role} passkey`}
+                    value={form.accessCode}
+                    onChange={(e) => field("accessCode", e.target.value)}
+                    style={{ paddingLeft: "36px", ...(errors.accessCode ? errorBorder : {}) }}
+                  />
+                  <KeyRound size={15} style={{ ...iconLeftStyle, color: "var(--primary)" }} />
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
+                  Only CMRIT authorized {form.role}s possess this confidential passkey.
+                </p>
+                {errors.accessCode && <p style={errorText}>{errors.accessCode}</p>}
+              </div>
+            )}
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
               <div>
                 <label style={labelStyle}>First Name</label>
@@ -343,32 +389,31 @@ export default function SignupPage() {
               </div>
             </div>
 
-            {showNonCmritNotice && (
+            {showExternalNotice && (
               <div
                 style={{
                   padding: "10px 12px",
                   borderRadius: "10px",
-                  background: "rgba(245, 158, 11, 0.12)",
-                  border: "1px solid rgba(245, 158, 11, 0.35)",
-                  color: "#d97706",
+                  background: "rgba(14, 165, 233, 0.12)",
+                  border: "1px solid rgba(14, 165, 233, 0.35)",
+                  color: "#0284c7",
                   fontSize: "12px",
                   display: "flex",
                   alignItems: "flex-start",
                   gap: "8px",
                 }}
               >
-                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: "1px" }} />
+                <Info size={16} style={{ flexShrink: 0, marginTop: "1px" }} />
                 <span>
                   {isSmvitUsn(form.usn) ? (
                     <>
-                      <strong>SMVIT (MV) USN detected:</strong> You can sign up and log in to browse CampusHub,{" "}
-                      <strong>but you will not be able to register for CMRIT events</strong> (only USNs containing{" "}
-                      <strong className="mono">CR</strong> are eligible).
+                      <strong>SMVIT (MV) USN detected:</strong> You can register for{" "}
+                      <strong>SPARDHA&apos;26 (Sports) &amp; Cultural Fests (AURA&apos;26)</strong>! Internal CMRIT technical events remain restricted to <strong className="mono">CR</strong> USNs.
                     </>
                   ) : (
                     <>
-                      <strong>Non-CMRIT USN detected:</strong> Only students whose USN contains{" "}
-                      <strong className="mono">CR</strong> (CMRIT) can register for events. Other USNs can sign in for browsing only.
+                      <strong>External College USN detected:</strong> You can register for open Inter-College{" "}
+                      <strong>SPARDHA&apos;26 &amp; Cultural Events</strong>; internal events require a CMRIT <strong className="mono">CR</strong> USN.
                     </>
                   )}
                 </span>

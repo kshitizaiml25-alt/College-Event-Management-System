@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import EventCard from "@/components/EventCard";
+import MiniDatePicker from "@/components/MiniDatePicker";
 import { getAllEvents } from "@/lib/eventsStore";
 import { events as defaultEvents, type Event } from "@/data/events";
 import { Search, CalendarDays } from "lucide-react";
@@ -12,6 +13,7 @@ export default function EventsPage() {
   const [search, setSearch] = useState("");
   const [active, setActive] = useState("All");
   const [priceFilter, setPriceFilter] = useState<"All" | "Free" | "Paid">("All");
+  const [dateFilter, setDateFilter] = useState("");
   const [allEvents, setAllEvents] = useState<Event[]>(defaultEvents);
 
   useEffect(() => {
@@ -27,13 +29,14 @@ export default function EventsPage() {
       priceFilter === "All" ||
       (priceFilter === "Free" && e.fee === 0) ||
       (priceFilter === "Paid" && e.fee > 0);
+    const matchDate = !dateFilter.trim() || e.date.toLowerCase().includes(dateFilter.trim().toLowerCase());
     const q = search.toLowerCase();
     const matchSearch =
       e.title.toLowerCase().includes(q) ||
       e.description.toLowerCase().includes(q) ||
       e.venue.toLowerCase().includes(q) ||
       e.organizer.toLowerCase().includes(q);
-    return matchCat && matchPrice && matchSearch;
+    return matchCat && matchPrice && matchDate && matchSearch;
   });
 
   return (
@@ -51,9 +54,9 @@ export default function EventsPage() {
           </p>
         </div>
 
-        {/* Search + Filter */}
+        {/* Search + Date + Category + Fee Filter */}
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "32px", alignItems: "center" }}>
-          <div style={{ position: "relative", flex: "1", minWidth: "240px" }}>
+          <div style={{ position: "relative", flex: "1.4", minWidth: "220px" }}>
             <Search
               size={16}
               style={{
@@ -74,6 +77,14 @@ export default function EventsPage() {
             />
           </div>
 
+          <div style={{ minWidth: "190px" }}>
+            <MiniDatePicker
+              value={dateFilter}
+              onChange={setDateFilter}
+              placeholder="Filter by date…"
+            />
+          </div>
+
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             {categories.map((cat) => {
               const isSelected = active === cat;
@@ -82,7 +93,7 @@ export default function EventsPage() {
                   key={cat}
                   onClick={() => setActive(cat)}
                   style={{
-                    padding: "9px 16px",
+                    padding: "9px 15px",
                     borderRadius: "10px",
                     fontSize: "13.5px",
                     fontWeight: isSelected ? 700 : 500,
@@ -143,11 +154,12 @@ export default function EventsPage() {
               No events found
             </h3>
             <p className="muted" style={{ maxWidth: "420px", margin: "0 auto 20px", fontSize: "14px" }}>
-              Try clearing your search query or switching category/fee filters.
+              Try clearing your search query, date filter, or switching category/fee filters.
             </p>
             <button
               onClick={() => {
                 setSearch("");
+                setDateFilter("");
                 setActive("All");
                 setPriceFilter("All");
               }}

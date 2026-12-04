@@ -19,6 +19,10 @@ import {
   HandHelping,
   GraduationCap,
   X,
+  Pencil,
+  Trash2,
+  RotateCcw,
+  MessageCircle,
 } from "lucide-react";
 import { getUser, logoutUser, getRoleLabel, canRegisterForEvents, type AuthUser } from "@/lib/auth";
 import {
@@ -27,10 +31,34 @@ import {
   toggleCheckIn,
   type Registration,
 } from "@/lib/registrations";
-import { getAllEvents, addCustomEvent } from "@/lib/eventsStore";
-import { type Event } from "@/data/events";
+import {
+  getAllEvents,
+  addCustomEvent,
+  updateEvent,
+  removeEvent,
+  resetDefaultEvents,
+} from "@/lib/eventsStore";
+import { isOpenToExternalColleges, type Event } from "@/data/events";
 import { useToast } from "@/context/ToastContext";
 import QrPass from "@/components/QrPass";
+import MiniDatePicker from "@/components/MiniDatePicker";
+
+const EMPTY_EVENT_FORM = {
+  title: "",
+  category: "Technical",
+  date: "",
+  deadline: "",
+  venue: "",
+  organizer: "CMRIT Organizing Committee",
+  department: "CSE",
+  coeRef: "CoE Odd Sem · Custom",
+  seats: "150",
+  fee: "0",
+  description: "",
+  formUrl: "https://forms.gle/PYgY2chrFMb9uGPZ8",
+  whatsappUrl: "https://chat.whatsapp.com/CMRITCampusHubEvents",
+  allowExternalColleges: false,
+};
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -41,29 +69,14 @@ export default function DashboardPage() {
   const [allEvents, setAllEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Selected Ticket QR modal
   const [activePass, setActivePass] = useState<Registration | null>(null);
-
-  // Volunteer / Admin QR & Code verification
   const [verifyQuery, setVerifyQuery] = useState("");
   const [eventFilter, setEventFilter] = useState("All");
 
-  // Admin Create Event form
-  const [showCreateEvent, setShowCreateEvent] = useState(false);
-  const [newEvent, setNewEvent] = useState({
-    title: "",
-    category: "Technical",
-    date: "",
-    deadline: "",
-    venue: "",
-    organizer: "",
-    department: "CSE",
-    coeRef: "CoE Odd Sem · Custom",
-    seats: "120",
-    fee: "0",
-    description: "",
-    formUrl: "https://forms.gle/PYgY2chrFMb9uGPZ8",
-  });
+  // Admin Create / Edit Event form
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
 
   function refreshData() {
     setRegistrations(getRegistrations());
@@ -94,7 +107,6 @@ export default function DashboardPage() {
     router.push("/");
   }
 
-  // Personal registrations for Student (matches their email or USN or all local demo registrations)
   const myRegistrations = useMemo(() => {
     if (!user) return [];
     const matched = registrations.filter(
@@ -105,7 +117,6 @@ export default function DashboardPage() {
     return matched.length > 0 ? matched : registrations;
   }, [registrations, user]);
 
-  // Verification / Admin directory filtered list
   const directoryList = useMemo(() => {
     const base = verifyQuery.trim() ? findRegistrationsByQuery(verifyQuery) : registrations;
     if (eventFilter === "All") return base;
@@ -136,47 +147,90 @@ export default function DashboardPage() {
     }
   }
 
-  function handleCreateEvent(e: React.FormEvent) {
+  function startCreateEvent() {
+    setEditingEventId(null);
+    setEventForm(EMPTY_EVENT_FORM);
+    setShowEventForm(true);
+  }
+
+  function startEditEvent(ev: Event) {
+    setEditingEventId(ev.id);
+    setEventForm({
+      title: ev.title,
+      category: ev.category,
+      date: ev.date,
+      deadline: ev.deadline,
+      venue: ev.venue,
+      organizer: ev.organizer,
+      department: ev.department,
+      coeRef: ev.coeRef,
+      seats: String(ev.seats),
+      fee: String(ev.fee),
+      description: ev.description,
+      formUrl: ev.formUrl,
+      whatsappUrl: ev.whatsappUrl || "https://chat.whatsapp.com/CMRITCampusHubEvents",
+      allowExternalColleges: isOpenToExternalColleges(ev),
+    });
+    setShowEventForm(true);
+  }
+
+  function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
-    if (!newEvent.title.trim() || !newEvent.date.trim() || !newEvent.venue.trim()) {
+    if (!eventForm.title.trim() || !eventForm.date.trim() || !eventForm.venue.trim()) {
       showToast("Please fill Event Title, Date, and Venue.", "error");
       return;
     }
 
-    addCustomEvent({
-      title: newEvent.title.trim(),
-      category: newEvent.category,
-      date: newEvent.date.trim(),
-      deadline: newEvent.deadline.trim() || newEvent.date.trim(),
-      venue: newEvent.venue.trim(),
-      image: "https://images.unsplash.com/photo-1523580494863-6f3031224c94?w=900",
-      description: newEvent.description.trim() || "Official CMRIT department/club event.",
-      detailedDescription: newEvent.description.trim() || "Official CMRIT department/club event published from Admin Console.",
-      organizer: newEvent.organizer.trim() || "CMRIT Organizing Committee",
-      department: newEvent.department,
-      coeRef: newEvent.coeRef,
-      seats: Number(newEvent.seats) || 120,
-      fee: Number(newEvent.fee) || 0,
-      formUrl: newEvent.formUrl.trim() || "https://forms.gle/PYgY2chrFMb9uGPZ8",
-      tags: [newEvent.category, newEvent.department, "CMRIT"],
-    });
+    const payload = {
+      title: eventForm.title.trim(),
+      category: eventForm.category,
+      date: eventForm.date.trim(),
+      deadline: eventForm.deadline.trim() || eventForm.date.trim(),
+      venue: eventForm.venue.trim(),
+      organizer: eventForm.organizer.trim() || "CMRIT Organizing Committee",
+      department: eventForm.department.trim() || "CSE",
+      coeRef: eventForm.coeRef.trim() || "CoE Odd Sem · Custom",
+      seats: Number(eventForm.seats) || 120,
+      fee: Number(eventForm.fee) || 0,
+      description: eventForm.description.trim() || "Official CMRIT campus event.",
+      detailedDescription:
+        eventForm.description.trim() || "Official CMRIT department/club event managed via Admin Console.",
+      formUrl: eventForm.formUrl.trim() || "https://forms.gle/PYgY2chrFMb9uGPZ8",
+      whatsappUrl: eventForm.whatsappUrl.trim() || "https://chat.whatsapp.com/CMRITCampusHubEvents",
+      allowExternalColleges: eventForm.allowExternalColleges,
+      tags: [
+        eventForm.category,
+        eventForm.department,
+        eventForm.allowExternalColleges ? "All Colleges Open" : "CMRIT Only",
+      ],
+    };
 
-    showToast(`Event "${newEvent.title}" published to Events Directory!`, "success");
-    setShowCreateEvent(false);
-    setNewEvent({
-      title: "",
-      category: "Technical",
-      date: "",
-      deadline: "",
-      venue: "",
-      organizer: "",
-      department: "CSE",
-      coeRef: "CoE Odd Sem · Custom",
-      seats: "120",
-      fee: "0",
-      description: "",
-      formUrl: "https://forms.gle/PYgY2chrFMb9uGPZ8",
-    });
+    if (editingEventId) {
+      updateEvent(editingEventId, payload);
+      showToast(`Updated "${payload.title}" successfully!`, "success");
+    } else {
+      addCustomEvent({
+        ...payload,
+        image: "https://images.unsplash.com/photo-1523580494863-6f3031224c94?w=900",
+      });
+      showToast(`Published "${payload.title}" to Events Directory!`, "success");
+    }
+
+    setShowEventForm(false);
+    setEditingEventId(null);
+    setEventForm(EMPTY_EVENT_FORM);
+    refreshData();
+  }
+
+  function handleRemoveEvent(ev: Event) {
+    removeEvent(ev.id);
+    showToast(`Removed event "${ev.title}".`, "warning");
+    refreshData();
+  }
+
+  function handleResetEvents() {
+    resetDefaultEvents();
+    showToast("Restored all default CMRIT CoE events.", "info");
     refreshData();
   }
 
@@ -258,6 +312,7 @@ export default function DashboardPage() {
   const isAdmin = user.role === "admin";
   const isVolunteer = user.role === "volunteer";
   const upcoming = allEvents.filter((e) => !registrations.find((r) => r.eventId === e.id)).slice(0, 3);
+  const generalEligibility = canRegisterForEvents(user);
 
   return (
     <section className="section-padding" style={{ minHeight: "calc(100vh - 72px)" }}>
@@ -268,7 +323,7 @@ export default function DashboardPage() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "flex-start",
-            marginBottom: "32px",
+            marginBottom: "28px",
             flexWrap: "wrap",
             gap: "16px",
           }}
@@ -329,33 +384,33 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Non-CMRIT Student Access Notice (e.g. SMVIT MV) */}
-        {!canRegisterForEvents(user).allowed && (
+        {/* Non-CMRIT External Student Eligibility Notice */}
+        {!generalEligibility.allowed && (
           <div
             className="glass-card"
             style={{
               padding: "16px 20px",
               marginBottom: "28px",
-              borderLeft: "4px solid #ef4444",
-              background: "rgba(239, 68, 68, 0.08)",
+              borderLeft: "4px solid #0284c7",
+              background: "rgba(14, 165, 233, 0.08)",
             }}
           >
-            <div style={{ fontWeight: 800, color: "#ef4444", fontSize: "14px", marginBottom: "4px" }}>
-              Browse-Only Access · Event Registration Restricted to CMRIT (CR) USNs
+            <div style={{ fontWeight: 800, color: "#0284c7", fontSize: "14px", marginBottom: "4px" }}>
+              External College Student · SPARDHA&apos;26 &amp; Cultural Fests Unlocked
             </div>
             <p style={{ margin: 0, fontSize: "13px", color: "var(--text-secondary)" }}>
-              {canRegisterForEvents(user).reason}
+              {generalEligibility.reason}
             </p>
           </div>
         )}
 
-        {/* Role-Specific Stats Row */}
+        {/* Stats Row */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
             gap: "16px",
-            marginBottom: "36px",
+            marginBottom: "32px",
           }}
         >
           <div className="glass-card" style={{ padding: "20px", display: "flex", alignItems: "center", gap: "14px" }}>
@@ -378,7 +433,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <div style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)" }}>{allEvents.length}</div>
-              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Active Campus Events</div>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Live Campus Events</div>
             </div>
           </div>
 
@@ -407,120 +462,300 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* ── ADMIN EVENT STUDIO ── */}
+        {/* ── ADMIN EVENT STUDIO (ADD · EDIT · REMOVE) ── */}
         {isAdmin && (
           <div className="glass-card" style={{ padding: "24px", marginBottom: "34px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "18px" }}>
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)" }}>
-                  Admin Event Management Console
+                  Admin Event Management (Add, Edit &amp; Remove Events)
                 </h2>
                 <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
-                  Publish new CMRIT club/department events or export registration &amp; payment reports.
+                  Full control over CMRIT events, dates (via calendar picker), WhatsApp invites, fees, and external college access.
                 </p>
               </div>
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <button type="button" onClick={exportCsv} className="outline-btn" style={{ fontSize: "13px", padding: "9px 14px" }}>
-                  <Download size={14} /> Export CSV Report
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button type="button" onClick={exportCsv} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 13px" }}>
+                  <Download size={14} /> Export CSV
+                </button>
+                <button type="button" onClick={handleResetEvents} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 13px" }}>
+                  <RotateCcw size={14} /> Restore Defaults
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowCreateEvent(!showCreateEvent)}
+                  onClick={() => (showEventForm ? setShowEventForm(false) : startCreateEvent())}
                   className="primary-btn"
-                  style={{ fontSize: "13px", padding: "9px 16px" }}
+                  style={{ fontSize: "13px", padding: "9px 15px" }}
                 >
-                  <PlusCircle size={15} /> {showCreateEvent ? "Close Form" : "Publish New Event"}
+                  <PlusCircle size={15} /> {showEventForm ? "Close Form" : "Add New Event"}
                 </button>
               </div>
             </div>
 
-            {showCreateEvent && (
+            {/* Add / Edit Event Form */}
+            {showEventForm && (
               <form
-                onSubmit={handleCreateEvent}
+                onSubmit={handleSaveEvent}
                 style={{
-                  marginTop: "20px",
-                  paddingTop: "20px",
-                  borderTop: "1px solid var(--border)",
+                  padding: "20px",
+                  marginBottom: "22px",
+                  borderRadius: "14px",
+                  background: "var(--surface-alt)",
+                  border: "1px solid var(--border-subtle)",
                   display: "grid",
                   gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
                   gap: "14px",
                 }}
               >
-                <input
-                  className="input-field"
-                  placeholder="Event Title *"
-                  value={newEvent.title}
-                  onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
+                <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 800, color: "var(--primary)" }}>
+                    {editingEventId ? "Edit Existing Event" : "Create New Event"}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEventForm(false);
+                      setEditingEventId(null);
+                    }}
+                    style={{ background: "none", border: "none", color: "var(--text-muted)" }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>Event Title *</label>
+                  <input
+                    className="input-field"
+                    placeholder="e.g. SPARDHA'26 Cricket Finals"
+                    value={eventForm.title}
+                    onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>Category</label>
+                  <select
+                    className="input-field"
+                    value={eventForm.category}
+                    onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}
+                  >
+                    <option value="Technical">Technical</option>
+                    <option value="Cultural">Cultural</option>
+                    <option value="Workshop">Workshop</option>
+                    <option value="Sports">Sports</option>
+                  </select>
+                </div>
+
+                <MiniDatePicker
+                  label="Event Date * (Click calendar icon)"
+                  value={eventForm.date}
+                  onChange={(val) => setEventForm({ ...eventForm, date: val })}
+                  placeholder="Pick Event Date"
                 />
-                <select
-                  className="input-field"
-                  value={newEvent.category}
-                  onChange={(e) => setNewEvent({ ...newEvent, category: e.target.value })}
-                >
-                  <option value="Technical">Technical</option>
-                  <option value="Cultural">Cultural</option>
-                  <option value="Workshop">Workshop</option>
-                  <option value="Sports">Sports</option>
-                </select>
-                <input
-                  className="input-field"
-                  placeholder="Event Date (e.g. Dec 12, 2026) *"
-                  value={newEvent.date}
-                  onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })}
+
+                <MiniDatePicker
+                  label="Registration Deadline (Calendar)"
+                  value={eventForm.deadline}
+                  onChange={(val) => setEventForm({ ...eventForm, deadline: val })}
+                  placeholder="Pick Deadline Date"
                 />
-                <input
-                  className="input-field"
-                  placeholder="Venue (e.g. CMRIT Auditorium) *"
-                  value={newEvent.venue}
-                  onChange={(e) => setNewEvent({ ...newEvent, venue: e.target.value })}
-                />
-                <input
-                  className="input-field"
-                  placeholder="Fee in Rupees (₹) — 0 for Free"
-                  type="number"
-                  min={0}
-                  value={newEvent.fee}
-                  onChange={(e) => setNewEvent({ ...newEvent, fee: e.target.value })}
-                />
-                <input
-                  className="input-field"
-                  placeholder="Google Form URL"
-                  value={newEvent.formUrl}
-                  onChange={(e) => setNewEvent({ ...newEvent, formUrl: e.target.value })}
-                />
-                <input
-                  className="input-field"
-                  placeholder="Short Description"
-                  style={{ gridColumn: "1 / -1" }}
-                  value={newEvent.description}
-                  onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })}
-                />
+
+                <div>
+                  <label style={miniLabelStyle}>Venue *</label>
+                  <input
+                    className="input-field"
+                    placeholder="e.g. CMRIT Main Auditorium"
+                    value={eventForm.venue}
+                    onChange={(e) => setEventForm({ ...eventForm, venue: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>Entry Fee in Rupees (₹)</label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min={0}
+                    value={eventForm.fee}
+                    onChange={(e) => setEventForm({ ...eventForm, fee: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>Total Seats</label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min={10}
+                    value={eventForm.seats}
+                    onChange={(e) => setEventForm({ ...eventForm, seats: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>Department / Club</label>
+                  <input
+                    className="input-field"
+                    value={eventForm.department}
+                    onChange={(e) => setEventForm({ ...eventForm, department: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>Google Form URL</label>
+                  <input
+                    className="input-field"
+                    value={eventForm.formUrl}
+                    onChange={(e) => setEventForm({ ...eventForm, formUrl: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label style={miniLabelStyle}>WhatsApp Group Invite Link</label>
+                  <input
+                    className="input-field"
+                    placeholder="https://chat.whatsapp.com/..."
+                    value={eventForm.whatsappUrl}
+                    onChange={(e) => setEventForm({ ...eventForm, whatsappUrl: e.target.value })}
+                  />
+                </div>
+
                 <div style={{ gridColumn: "1 / -1" }}>
+                  <label style={miniLabelStyle}>Description</label>
+                  <input
+                    className="input-field"
+                    placeholder="Brief description shown on event cards"
+                    value={eventForm.description}
+                    onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}
+                  />
+                </div>
+
+                <label
+                  style={{
+                    gridColumn: "1 / -1",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    color: "var(--text-primary)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={eventForm.allowExternalColleges}
+                    onChange={(e) => setEventForm({ ...eventForm, allowExternalColleges: e.target.checked })}
+                    style={{ accentColor: "var(--primary)" }}
+                  />
+                  Allow students from external colleges (SMVIT MV, RVCE, etc.) to register (Recommended for Sports &amp; Cultural events)
+                </label>
+
+                <div style={{ gridColumn: "1 / -1", display: "flex", gap: "10px" }}>
                   <button type="submit" className="primary-btn" style={{ padding: "10px 22px", fontSize: "13.5px" }}>
-                    Save &amp; Publish Event
+                    {editingEventId ? "Save Changes" : "Publish Event"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEventForm(false);
+                      setEditingEventId(null);
+                    }}
+                    className="outline-btn"
+                    style={{ padding: "10px 18px", fontSize: "13.5px" }}
+                  >
+                    Cancel
                   </button>
                 </div>
               </form>
             )}
+
+            {/* Admin Event Directory with Edit & Remove Buttons */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              {allEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    padding: "12px 16px",
+                    borderRadius: "12px",
+                    background: "var(--surface-alt)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "2px" }}>
+                      <strong style={{ fontSize: "14px", color: "var(--text-primary)" }}>{ev.title}</strong>
+                      <span style={{ fontSize: "11px", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: "rgba(79, 70, 229, 0.14)", color: "var(--primary)" }}>
+                        {ev.category}
+                      </span>
+                      <span style={{ fontSize: "11px", fontWeight: 700, color: ev.fee > 0 ? "#d97706" : "#16a34a" }}>
+                        {ev.fee > 0 ? `₹${ev.fee}` : "Free"}
+                      </span>
+                      {isOpenToExternalColleges(ev) && (
+                        <span style={{ fontSize: "10.5px", fontWeight: 700, color: "#0284c7" }}>
+                          • Inter-College Open
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                      {ev.date} · {ev.venue} · {ev.seats} seats
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      onClick={() => startEditEvent(ev)}
+                      className="outline-btn"
+                      style={{ padding: "6px 12px", fontSize: "12px" }}
+                    >
+                      <Pencil size={13} /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveEvent(ev)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "6px 12px",
+                        borderRadius: "9px",
+                        border: "1px solid rgba(239, 68, 68, 0.35)",
+                        background: "rgba(239, 68, 68, 0.1)",
+                        color: "#ef4444",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      <Trash2 size={13} /> Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
-        {/* ── VOLUNTEER / ADMIN CHECK-IN & QR VERIFICATION DESK ── */}
+        {/* ── VOLUNTEER / ADMIN GATE CHECK-IN DESK ── */}
         {(isVolunteer || isAdmin) && (
-          <div className="glass-card" style={{ padding: "24px", marginBottom: "40px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "18px" }}>
-              <div>
-                <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <QrCode size={19} style={{ color: "var(--primary)" }} />
-                  Gate QR / Registration Code Verification Desk
-                </h2>
-                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
-                  Verify Registration Codes or Student USNs, check ₹ payment status, and mark attendance check-in.
-                </p>
-              </div>
+          <div className="glass-card" style={{ padding: "24px", marginBottom: "38px" }}>
+            <div style={{ marginBottom: "16px" }}>
+              <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                <QrCode size={19} style={{ color: "var(--primary)" }} />
+                Gate QR / Registration Code Verification Desk
+              </h2>
+              <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                Verify Registration Codes or Student USNs, check ₹ payment status, and mark attendance check-in.
+              </p>
             </div>
 
-            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "18px" }}>
+            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
               <div style={{ position: "relative", flex: 1, minWidth: "230px" }}>
                 <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
                 <input
@@ -548,9 +783,9 @@ export default function DashboardPage() {
             </div>
 
             {directoryList.length === 0 ? (
-              <div style={{ padding: "32px", textAlign: "center", background: "var(--surface-alt)", borderRadius: "14px", border: "1px dashed var(--border)" }}>
+              <div style={{ padding: "28px", textAlign: "center", background: "var(--surface-alt)", borderRadius: "14px", border: "1px dashed var(--border)" }}>
                 <p className="muted" style={{ margin: 0, fontSize: "13.5px" }}>
-                  No registrations found matching this query yet. Once a student registers for any event, their Registration Code, USN &amp; QR Pass appear here immediately.
+                  No registrations found matching this query yet.
                 </p>
               </div>
             ) : (
@@ -622,10 +857,10 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* ── MY REGISTERED TICKETS & QR PASSES (ALL ROLES / STUDENT FOCUS) ── */}
+        {/* ── MY REGISTERED TICKETS, WHATSAPP GROUP & QR PASSES ── */}
         <div style={{ marginBottom: "48px" }}>
           <h2 style={{ fontSize: "20px", fontWeight: 800, marginBottom: "16px", color: "var(--text-primary)" }}>
-            My Event Passes &amp; QR Tickets
+            My Event Passes, QR Tickets &amp; WhatsApp Groups
           </h2>
 
           {myRegistrations.length === 0 ? (
@@ -633,7 +868,7 @@ export default function DashboardPage() {
               <Ticket size={36} style={{ color: "var(--text-muted)", margin: "0 auto 12px" }} />
               <p style={{ fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>No event passes yet</p>
               <p className="muted" style={{ fontSize: "14px", marginBottom: "20px" }}>
-                Register for an upcoming CMRIT event with your USN to get your verified QR code and registration pass.
+                Register for an upcoming CMRIT event to unlock your verified QR pass and event WhatsApp group link.
               </p>
               <Link href="/events" className="primary-btn">
                 Browse CMRIT Events <ArrowRight size={16} />
@@ -641,96 +876,120 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              {myRegistrations.map((reg) => (
-                <div
-                  key={reg.id}
-                  className="glass-card"
-                  style={{
-                    padding: "20px 24px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "16px",
-                  }}
-                >
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
+              {myRegistrations.map((reg) => {
+                const matchedEvent = allEvents.find((e) => e.id === reg.eventId);
+                const waUrl = reg.whatsappUrl || matchedEvent?.whatsappUrl;
+                return (
+                  <div
+                    key={reg.id}
+                    className="glass-card"
+                    style={{
+                      padding: "20px 24px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "16px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "3px 9px",
+                            borderRadius: "999px",
+                            background: "rgba(79, 70, 229, 0.14)",
+                            color: "var(--primary)",
+                          }}
+                        >
+                          {reg.eventCategory}
+                        </span>
+                        <span className="mono" style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)" }}>
+                          USN: {reg.usn || "N/A"}
+                        </span>
+                        <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#16a34a" }}>
+                          {reg.feeAmount > 0 ? `₹${reg.feeAmount} Paid` : "Free Entry"}
+                        </span>
+                      </div>
+
+                      <h3 style={{ fontSize: "16.5px", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 4px" }}>
+                        {reg.eventTitle}
+                      </h3>
+                      <div style={{ display: "flex", gap: "16px", fontSize: "12.5px", color: "var(--text-muted)", flexWrap: "wrap" }}>
+                        <span>{reg.eventDate}</span>
+                        <span>•</span>
+                        <span>{reg.eventVenue}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
                       <span
+                        className="mono"
                         style={{
-                          fontSize: "11px",
+                          fontSize: "12px",
                           fontWeight: 700,
-                          padding: "3px 9px",
-                          borderRadius: "999px",
-                          background: "rgba(79, 70, 229, 0.14)",
+                          padding: "5px 11px",
+                          borderRadius: "8px",
+                          background: "var(--surface-alt)",
                           color: "var(--primary)",
+                          border: "1px solid var(--border)",
                         }}
                       >
-                        {reg.eventCategory}
+                        {reg.registrationCode || reg.confirmationId}
                       </span>
-                      <span className="mono" style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)" }}>
-                        USN: {reg.usn || "N/A"}
-                      </span>
-                      <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#16a34a" }}>
-                        {reg.feeAmount > 0 ? `₹${reg.feeAmount} Paid` : "Free Entry"}
-                      </span>
-                    </div>
 
-                    <h3 style={{ fontSize: "16.5px", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 4px" }}>
-                      {reg.eventTitle}
-                    </h3>
-                    <div style={{ display: "flex", gap: "16px", fontSize: "12.5px", color: "var(--text-muted)", flexWrap: "wrap" }}>
-                      <span>{reg.eventDate}</span>
-                      <span>•</span>
-                      <span>{reg.eventVenue}</span>
-                    </div>
-                  </div>
-
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
-                    <span
-                      className="mono"
-                      style={{
-                        fontSize: "12px",
-                        fontWeight: 700,
-                        padding: "5px 11px",
-                        borderRadius: "8px",
-                        background: "var(--surface-alt)",
-                        color: "var(--primary)",
-                        border: "1px solid var(--border)",
-                      }}
-                    >
-                      {reg.registrationCode || reg.confirmationId}
-                    </span>
-
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        onClick={() => setActivePass(reg)}
-                        className="primary-btn"
-                        style={{ padding: "7px 14px", fontSize: "12px" }}
-                      >
-                        <QrCode size={14} /> Open QR Pass
-                      </button>
-                      {allEvents.find((e) => e.id === reg.eventId)?.formUrl && (
-                        <a
-                          href={allEvents.find((e) => e.id === reg.eventId)?.formUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="outline-btn"
-                          style={{ padding: "7px 12px", fontSize: "12px" }}
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={() => setActivePass(reg)}
+                          className="primary-btn"
+                          style={{ padding: "7px 14px", fontSize: "12px" }}
                         >
-                          Google Form <ExternalLink size={12} />
-                        </a>
-                      )}
+                          <QrCode size={14} /> Open QR Pass
+                        </button>
+                        {waUrl && (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              padding: "7px 12px",
+                              borderRadius: "10px",
+                              background: "#16a34a",
+                              color: "#ffffff",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            <MessageCircle size={13} /> WhatsApp Group
+                          </a>
+                        )}
+                        {matchedEvent?.formUrl && (
+                          <a
+                            href={matchedEvent.formUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="outline-btn"
+                            style={{ padding: "7px 12px", fontSize: "12px" }}
+                          >
+                            Google Form <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Suggested Events */}
+        {/* Recommended Events */}
         {upcoming.length > 0 && (
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
@@ -742,53 +1001,56 @@ export default function DashboardPage() {
               </Link>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "18px" }}>
-              {upcoming.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="glass-card"
-                  style={{
-                    padding: "20px",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          fontWeight: 700,
-                          padding: "2px 8px",
-                          borderRadius: "999px",
-                          background: "rgba(79, 70, 229, 0.14)",
-                          color: "var(--primary)",
-                        }}
-                      >
-                        {ev.category}
-                      </span>
-                      <span style={{ fontSize: "12px", fontWeight: 700, color: ev.fee > 0 ? "var(--primary)" : "#059669" }}>
-                        {ev.fee > 0 ? `₹${ev.fee}` : "Free"}
-                      </span>
+              {upcoming.map((ev) => {
+                const eligibleForThis = canRegisterForEvents(user, ev).allowed;
+                return (
+                  <div
+                    key={ev.id}
+                    className="glass-card"
+                    style={{
+                      padding: "20px",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "rgba(79, 70, 229, 0.14)",
+                            color: "var(--primary)",
+                          }}
+                        >
+                          {ev.category}
+                        </span>
+                        <span style={{ fontSize: "12px", fontWeight: 700, color: ev.fee > 0 ? "var(--primary)" : "#059669" }}>
+                          {ev.fee > 0 ? `₹${ev.fee}` : "Free"}
+                        </span>
+                      </div>
+                      <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "4px" }}>
+                        {ev.title}
+                      </h3>
+                      <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "14px" }}>
+                        {ev.date} · {ev.venue}
+                      </p>
                     </div>
-                    <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "4px" }}>
-                      {ev.title}
-                    </h3>
-                    <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "14px" }}>
-                      {ev.date} · {ev.venue}
-                    </p>
+                    {eligibleForThis ? (
+                      <Link href={`/events/${ev.id}/register`} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 14px" }}>
+                        Register Now
+                      </Link>
+                    ) : (
+                      <Link href={`/events/${ev.id}`} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 14px" }}>
+                        View Details (CR Only)
+                      </Link>
+                    )}
                   </div>
-                  {canRegisterForEvents(user).allowed ? (
-                    <Link href={`/events/${ev.id}/register`} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 14px" }}>
-                      Register Now
-                    </Link>
-                  ) : (
-                    <Link href={`/events/${ev.id}`} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 14px" }}>
-                      View Details (CR Only)
-                    </Link>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -870,4 +1132,12 @@ const iconBoxStyle: React.CSSProperties = {
   borderRadius: "12px",
   background: "var(--surface-alt)",
   border: "1px solid var(--border)",
+};
+
+const miniLabelStyle: React.CSSProperties = {
+  fontSize: "12px",
+  fontWeight: 700,
+  color: "var(--text-secondary)",
+  marginBottom: "5px",
+  display: "block",
 };

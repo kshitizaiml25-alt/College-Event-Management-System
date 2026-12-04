@@ -7,18 +7,21 @@ import type { Event } from "@/data/events";
 import { getUser, canRegisterForEvents } from "@/lib/auth";
 
 interface Props {
-  event: Pick<Event, "id" | "title" | "date" | "venue" | "category" | "formUrl" | "seats" | "registered" | "fee">;
+  event: Pick<
+    Event,
+    "id" | "title" | "date" | "venue" | "category" | "formUrl" | "seats" | "registered" | "fee" | "allowExternalColleges"
+  >;
 }
 
 export default function RegisterButton({ event }: Props) {
   const [eligibility, setEligibility] = useState<{ allowed: boolean; reason?: string }>({ allowed: true });
 
   useEffect(() => {
-    const sync = () => setEligibility(canRegisterForEvents(getUser()));
+    const sync = () => setEligibility(canRegisterForEvents(getUser(), event));
     sync();
     window.addEventListener("campushub:auth", sync);
     return () => window.removeEventListener("campushub:auth", sync);
-  }, []);
+  }, [event]);
 
   const isFull = event.registered >= event.seats;
 
@@ -60,7 +63,7 @@ export default function RegisterButton({ event }: Props) {
           <Lock size={14} /> CMRIT USN (CR) Required
         </span>
         <span style={{ fontSize: "11.5px", fontWeight: 500, color: "var(--text-secondary)" }}>
-          External college students (e.g. MV / SMVIT) cannot register.
+          External students can register for SPARDHA&apos;26 &amp; Cultural events.
         </span>
       </div>
     );

@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Calendar, MapPin, Tag, Users, Ticket, ExternalLink, IndianRupee, Lock } from "lucide-react";
-import type { Event } from "@/data/events";
+import { Calendar, MapPin, Tag, Users, Ticket, ExternalLink, IndianRupee, Lock, Globe } from "lucide-react";
+import { isOpenToExternalColleges, type Event } from "@/data/events";
 import { getUser, canRegisterForEvents } from "@/lib/auth";
 
 const categoryStyles: Record<string, { bg: string; color: string; border: string }> = {
@@ -37,15 +37,16 @@ function getSeatLabel(seats: number, registered: number): string {
 
 export default function EventCard({ event }: { event: Event }) {
   const [eligible, setEligible] = useState(true);
+  const openAll = isOpenToExternalColleges(event);
 
   useEffect(() => {
     const sync = () => {
-      setEligible(canRegisterForEvents(getUser()).allowed);
+      setEligible(canRegisterForEvents(getUser(), event).allowed);
     };
     sync();
     window.addEventListener("campushub:auth", sync);
     return () => window.removeEventListener("campushub:auth", sync);
-  }, []);
+  }, [event]);
 
   const badgeConfig = categoryStyles[event.category] ?? defaultBadge;
   const seatsClass = getSeatsClass(event.seats, event.registered);
@@ -90,6 +91,28 @@ export default function EventCard({ event }: { event: Event }) {
         >
           <Users size={11} /> {seatLabel}
         </span>
+
+        {openAll && (
+          <span
+            style={{
+              position: "absolute",
+              bottom: "10px",
+              left: "12px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "3px 9px",
+              borderRadius: "999px",
+              fontSize: "10.5px",
+              fontWeight: 700,
+              background: "rgba(14, 165, 233, 0.92)",
+              color: "#ffffff",
+              backdropFilter: "blur(6px)",
+            }}
+          >
+            <Globe size={10} /> All Colleges Welcome
+          </span>
+        )}
       </div>
 
       <div style={{ padding: "20px", display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
@@ -142,7 +165,6 @@ export default function EventCard({ event }: { event: Event }) {
           </div>
         </div>
 
-        {/* Actions */}
         <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "auto" }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1.35fr", gap: "9px" }}>
             <Link
@@ -164,8 +186,8 @@ export default function EventCard({ event }: { event: Event }) {
             ) : !eligible ? (
               <Link
                 href={`/events/${event.id}/register`}
-                className="outline-btn"
                 title="Registration restricted to CMRIT USNs containing CR"
+                className="outline-btn"
                 style={{
                   fontSize: "12px",
                   padding: "9px 8px",

@@ -27,6 +27,7 @@ export interface Registration {
   checkedIn: boolean;
   checkedInAt?: string;
   checkedInBy?: string;
+  whatsappUrl?: string;
   registeredAt: string;
 }
 

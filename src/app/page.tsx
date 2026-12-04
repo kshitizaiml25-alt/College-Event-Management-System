@@ -11,9 +11,8 @@ import {
   Award,
   Layers,
 } from "lucide-react";
-import EventCard from "@/components/EventCard";
+import HomeFeaturedEvents from "@/components/HomeFeaturedEvents";
 import HomeTopBar from "@/components/HomeTopBar";
-import { events } from "@/data/events";
 
 const stats = [
   { label: "Years of CMRIT", value: "25+" },
@@ -55,8 +54,6 @@ const clubs = [
 ];
 
 export default function HomePage() {
-  const featured = events.slice(0, 6);
-
   return (
     <>
       {/* ── Hero + Institutional Top Corners (Top-Left CoE Calendar & Top-Right CMRIT Logo) ── */}
@@ -210,11 +207,7 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="event-grid">
-            {featured.map((event) => (
-              <EventCard key={event.id} event={event} />
-            ))}
-          </div>
+          <HomeFeaturedEvents />
         </div>
       </section>
 

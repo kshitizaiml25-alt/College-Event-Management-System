@@ -17,8 +17,11 @@ import {
   ShieldCheck,
   ArrowRight,
   Lock,
+  MessageCircle,
+  Globe,
 } from "lucide-react";
-import type { Event } from "@/data/events";
+import { isOpenToExternalColleges, type Event } from "@/data/events";
+import { getEventById } from "@/lib/eventsStore";
 import { addRegistration, isAlreadyRegistered, type Registration } from "@/lib/registrations";
 import { getUser, logoutUser, canRegisterForEvents, isCmritUsn, isSmvitUsn, type AuthUser } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
@@ -103,8 +106,9 @@ const eventQuestions: Record<string, { label: string; options: string[] }> = {
   },
 };
 
-export default function EventRegistrationForm({ event }: Props) {
+export default function EventRegistrationForm({ event: initialEvent }: Props) {
   const { showToast } = useToast();
+  const [event, setEvent] = useState<Event>(initialEvent);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -124,7 +128,9 @@ export default function EventRegistrationForm({ event }: Props) {
   });
 
   useEffect(() => {
-    function loadAuth() {
+    function loadAuthAndEvent() {
+      const latestEvent = getEventById(initialEvent.id);
+      if (latestEvent) setEvent(latestEvent);
       const u = getUser();
       setCurrentUser(u);
       if (u) {
@@ -139,10 +145,14 @@ export default function EventRegistrationForm({ event }: Props) {
       }
       setHydrated(true);
     }
-    loadAuth();
-    window.addEventListener("campushub:auth", loadAuth);
-    return () => window.removeEventListener("campushub:auth", loadAuth);
-  }, []);
+    loadAuthAndEvent();
+    window.addEventListener("campushub:auth", loadAuthAndEvent);
+    window.addEventListener("campushub:events", loadAuthAndEvent);
+    return () => {
+      window.removeEventListener("campushub:auth", loadAuthAndEvent);
+      window.removeEventListener("campushub:events", loadAuthAndEvent);
+    };
+  }, [initialEvent.id]);
 
   // Rupee Payment state
   const [paymentMethod, setPaymentMethod] = useState<"UPI" | "Card / NetBanking">("UPI");
@@ -173,15 +183,19 @@ export default function EventRegistrationForm({ event }: Props) {
     }
   }, [isPaidEvent, event.fee, event.title, form.usn]);
 
+  const openToExternal = isOpenToExternalColleges(event);
+
   function validateDetails() {
     const errs: Record<string, string> = {};
     if (!form.name.trim()) errs.name = "Full Name is required.";
     if (!form.usn.trim() || form.usn.trim().length < 5) {
-      errs.usn = "Valid CMRIT USN is required (e.g. 1CR23CS045).";
-    } else if (!isCmritUsn(form.usn)) {
+      errs.usn = openToExternal
+        ? "Valid Student USN / College ID is required."
+        : "Valid CMRIT USN is required (e.g. 1CR23CS045).";
+    } else if (!openToExternal && !isCmritUsn(form.usn)) {
       errs.usn = isSmvitUsn(form.usn)
-        ? `SMVIT USN (${form.usn.toUpperCase()}) cannot register. Only CMRIT students (USN containing "CR") are eligible.`
-        : `Invalid USN (${form.usn.toUpperCase()}). Only CMRIT USNs containing "CR" (e.g. 1CR23CS045) can register.`;
+        ? `SMVIT USN (${form.usn.toUpperCase()}) can register for SPARDHA'26 & Cultural Fests, not internal CMRIT events.`
+        : `Invalid USN (${form.usn.toUpperCase()}). Only CMRIT USNs containing "CR" can register for this event.`;
     }
     if (!form.email.trim()) {
       errs.email = "Email Address is required.";
@@ -287,6 +301,7 @@ export default function EventRegistrationForm({ event }: Props) {
       paymentStatus: event.fee > 0 ? "paid" : "free",
       paymentMethod: method,
       transactionId: txnId,
+      whatsappUrl: event.whatsappUrl,
     });
 
     // Send confirmation email + QR pass via API
@@ -309,6 +324,7 @@ export default function EventRegistrationForm({ event }: Props) {
           feeAmount: event.fee,
           paymentMethod: method,
           transactionId: txnId,
+          whatsappUrl: event.whatsappUrl,
         }),
       });
 
@@ -331,7 +347,7 @@ export default function EventRegistrationForm({ event }: Props) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const eligibility = canRegisterForEvents(currentUser);
+  const eligibility = canRegisterForEvents(currentUser, event);
 
   // Block registration UI if logged-in student does NOT have a CMRIT "CR" USN (e.g. SMVIT "MV")
   if (hydrated && !eligibility.allowed) {
@@ -472,6 +488,68 @@ export default function EventRegistrationForm({ event }: Props) {
             paymentMethod={completedReg.paymentMethod}
             transactionId={completedReg.transactionId}
           />
+
+          {/* Event WhatsApp Group Invite (appears immediately after registration) */}
+          <div
+            className="no-print"
+            style={{
+              background: "rgba(22, 163, 74, 0.1)",
+              border: "1px solid rgba(22, 163, 74, 0.3)",
+              borderRadius: "14px",
+              padding: "16px 20px",
+              marginBottom: "22px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              flexWrap: "wrap",
+              textAlign: "left",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <span
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  borderRadius: "10px",
+                  background: "#16a34a",
+                  color: "#ffffff",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <MessageCircle size={20} />
+              </span>
+              <div>
+                <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
+                  Join {event.title} Official WhatsApp Group
+                </div>
+                <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                  Get schedule alerts, room numbers, match fixtures &amp; coordinator updates.
+                </div>
+              </div>
+            </div>
+            <a
+              href={event.whatsappUrl || "https://chat.whatsapp.com/CMRITCampusHubEvents"}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                background: "#16a34a",
+                color: "#ffffff",
+                padding: "9px 16px",
+                borderRadius: "10px",
+                fontSize: "13px",
+                fontWeight: 700,
+              }}
+            >
+              Join WhatsApp Group <ExternalLink size={14} />
+            </a>
+          </div>
 
           <div className="no-print" style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
             <Link href="/dashboard" className="primary-btn">
@@ -860,11 +938,14 @@ export default function EventRegistrationForm({ event }: Props) {
 
           <div>
             <label style={questionLabelStyle}>
-              USN (University Seat Number — CMRIT &quot;CR&quot; Required) <span style={{ color: "#ef4444" }}>*</span>
+              {openToExternal
+                ? 'USN (All Colleges Welcome · e.g. 1CR... / 1MV...)'
+                : 'USN (University Seat Number — CMRIT "CR" Required)'}{" "}
+              <span style={{ color: "#ef4444" }}>*</span>
             </label>
             <input
               className="input-field mono"
-              placeholder="e.g. 1CR23CS045"
+              placeholder={openToExternal ? "e.g. 1CR23CS045 or 1MV23CS099" : "e.g. 1CR23CS045"}
               value={form.usn}
               onChange={(e) => {
                 setForm({ ...form, usn: e.target.value.toUpperCase() });
@@ -872,11 +953,16 @@ export default function EventRegistrationForm({ event }: Props) {
               }}
               style={errors.usn ? { borderColor: "#ef4444" } : {}}
             />
-            {!errors.usn && form.usn.trim().length >= 3 && !isCmritUsn(form.usn) && (
+            {openToExternal && (
+              <p style={{ color: "#0284c7", fontSize: "11.5px", marginTop: "6px", fontWeight: 600, display: "flex", alignItems: "center", gap: "5px" }}>
+                <Globe size={12} /> Inter-College Open: External students (SMVIT MV, RVCE, etc.) can register here!
+              </p>
+            )}
+            {!openToExternal && !errors.usn && form.usn.trim().length >= 3 && !isCmritUsn(form.usn) && (
               <p style={{ color: "#d97706", fontSize: "11.5px", marginTop: "6px", fontWeight: 600 }}>
                 {isSmvitUsn(form.usn)
-                  ? "SMVIT (MV) USN cannot register for CMRIT events. Only CR USNs allowed."
-                  : "CMRIT USN must contain 'CR' (e.g. 1CR23CS045) to register."}
+                  ? "SMVIT (MV) USN cannot register for internal CMRIT events (Open in SPARDHA'26 & Cultural)."
+                  : "CMRIT USN must contain 'CR' (e.g. 1CR23CS045) for internal events."}
               </p>
             )}
             {errors.usn && <p style={errorTextStyle}>{errors.usn}</p>}

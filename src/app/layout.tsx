@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import AiChatbot from "@/components/AiChatbot";
 import { ToastProvider } from "@/context/ToastContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import "./global.css";
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Navbar />
             <main style={{ position: "relative", zIndex: 1 }}>{children}</main>
             <Footer />
+            <AiChatbot />
           </ToastProvider>
         </ThemeProvider>
       </body>
