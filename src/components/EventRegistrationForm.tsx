@@ -20,7 +20,7 @@ import {
   MessageCircle,
   Globe,
 } from "lucide-react";
-import { isOpenToExternalColleges, type Event } from "@/data/events";
+import { isOpenToExternalColleges, OFFICIAL_WHATSAPP_GROUP_URL, type Event } from "@/data/events";
 import { getEventById } from "@/lib/eventsStore";
 import { addRegistration, isAlreadyRegistered, type Registration } from "@/lib/registrations";
 import { getUser, logoutUser, canRegisterForEvents, isCmritUsn, isSmvitUsn, type AuthUser } from "@/lib/auth";
@@ -275,13 +275,10 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
     finalizeRegistration(paymentMethod, autoTxn);
   }
 
-  async function finalizeRegistration(
+  function finalizeRegistration(
     method: "Free Entry" | "UPI" | "Card / NetBanking",
     txnId: string
   ) {
-    setLoading(true);
-    await new Promise((res) => setTimeout(res, 650));
-
     const reg = addRegistration({
       eventId: event.id,
       eventTitle: event.title,
@@ -301,50 +298,52 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
       paymentStatus: event.fee > 0 ? "paid" : "free",
       paymentMethod: method,
       transactionId: txnId,
-      whatsappUrl: event.whatsappUrl,
+      whatsappUrl:
+        event.whatsappUrl && !event.whatsappUrl.includes("chat.whatsapp.com/CMRIT")
+          ? event.whatsappUrl
+          : OFFICIAL_WHATSAPP_GROUP_URL,
     });
 
-    // Send confirmation email + QR pass via API
-    try {
-      const emailRes = await fetch("/api/send-ticket", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          studentName: reg.name,
-          studentUsn: reg.usn,
-          studentEmail: reg.email,
-          department: `${reg.department} (${reg.semester})`,
-          eventTitle: event.title,
-          eventDate: event.date,
-          eventVenue: event.venue,
-          eventCategory: event.category,
-          confirmationId: reg.registrationCode,
-          college: reg.college,
-          year: `${form.eventSpecificAnswer}`,
-          feeAmount: event.fee,
-          paymentMethod: method,
-          transactionId: txnId,
-          whatsappUrl: event.whatsappUrl,
-        }),
-      });
-
-      const emailData = await emailRes.json();
-      if (emailData.emailSent) {
-        setEmailStatus({ sent: true, message: `Official QR Pass sent to ${reg.email}` });
-        showToast(`Registered! QR Ticket emailed to ${reg.email}`, "success");
-      } else {
-        setEmailStatus({ sent: false });
-        showToast(`Registration confirmed! Code: ${reg.registrationCode}`, "success");
-      }
-    } catch {
-      setEmailStatus({ sent: false });
-      showToast(`Registration confirmed! Code: ${reg.registrationCode}`, "success");
-    }
-
+    // Show confirmation, QR Pass & WhatsApp link IMMEDIATELY
     setCompletedReg(reg);
     setLoading(false);
     setStep("confirmed");
+    showToast(`Registration confirmed! Code: ${reg.registrationCode}`, "success");
     window.scrollTo({ top: 0, behavior: "smooth" });
+
+    // Dispatch email ticket in the background (non-blocking)
+    fetch("/api/send-ticket", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentName: reg.name,
+        studentUsn: reg.usn,
+        studentEmail: reg.email,
+        department: `${reg.department} (${reg.semester})`,
+        eventTitle: event.title,
+        eventDate: event.date,
+        eventVenue: event.venue,
+        eventCategory: event.category,
+        confirmationId: reg.registrationCode,
+        college: reg.college,
+        year: `${form.eventSpecificAnswer}`,
+        feeAmount: event.fee,
+        paymentMethod: method,
+        transactionId: txnId,
+        whatsappUrl: reg.whatsappUrl,
+      }),
+    })
+      .then((res) => res.json())
+      .then((emailData) => {
+        if (emailData.emailSent) {
+          setEmailStatus({ sent: true, message: `Official QR Pass sent to ${reg.email}` });
+        } else {
+          setEmailStatus({ sent: false });
+        }
+      })
+      .catch(() => {
+        setEmailStatus({ sent: false });
+      });
   }
 
   const eligibility = canRegisterForEvents(currentUser, event);
@@ -532,7 +531,11 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
               </div>
             </div>
             <a
-              href={event.whatsappUrl || "https://chat.whatsapp.com/CMRITCampusHubEvents"}
+              href={
+                completedReg.whatsappUrl && !completedReg.whatsappUrl.includes("chat.whatsapp.com/CMRIT")
+                  ? completedReg.whatsappUrl
+                  : OFFICIAL_WHATSAPP_GROUP_URL
+              }
               target="_blank"
               rel="noopener noreferrer"
               style={{

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -44,6 +44,10 @@ export default function LoginPage() {
 
   const requiresSecretCode = role === "volunteer" || role === "admin";
 
+  useEffect(() => {
+    router.prefetch("/dashboard");
+  }, [router]);
+
   function validate(): FormErrors {
     const e: FormErrors = {};
     if (!form.identifier.trim()) {
@@ -67,8 +71,6 @@ export default function LoginPage() {
     }
     setErrors({});
     setLoading(true);
-
-    await new Promise((res) => setTimeout(res, 450));
 
     const result = authenticateUser(form.identifier, form.password, role, form.accessCode);
 

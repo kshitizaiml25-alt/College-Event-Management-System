@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -82,6 +82,10 @@ export default function SignupPage() {
   const showExternalNotice =
     form.role === "student" && form.usn.trim().length >= 3 && !isCmritUsn(form.usn);
 
+  useEffect(() => {
+    router.prefetch("/dashboard");
+  }, [router]);
+
   function validate(): FormErrors {
     const e: FormErrors = {};
     if (!form.firstName.trim()) e.firstName = "First name is required.";
@@ -128,8 +132,6 @@ export default function SignupPage() {
     setErrors({});
     setLoading(true);
 
-    await new Promise((res) => setTimeout(res, 550));
-
     const result = registerAccount({
       firstName: form.firstName,
       lastName: form.lastName,
@@ -168,9 +170,7 @@ export default function SignupPage() {
     } else {
       showToast("Account created successfully! Welcome to CampusHub CMRIT.", "success");
     }
-    setTimeout(() => {
-      router.push("/dashboard");
-    }, 1500);
+    router.push("/dashboard");
   }
 
   function field(key: keyof FormData, value: string | boolean) {

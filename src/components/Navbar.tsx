@@ -25,7 +25,14 @@ export default function Navbar() {
 
   useEffect(() => {
     setUser(getUser());
-  }, []);
+    // Prefetch core boards and routes for zero-lag clicks
+    router.prefetch("/");
+    router.prefetch("/events");
+    router.prefetch("/calendar");
+    router.prefetch("/dashboard");
+    router.prefetch("/login");
+    router.prefetch("/signup");
+  }, [router]);
 
   useEffect(() => {
     setOpen(false);
@@ -109,7 +116,7 @@ export default function Navbar() {
 
         {/* Desktop nav links */}
         <div className="nav-desktop-links">
-          {links.map((link) => {
+          {[...links, ...(user ? [{ name: "Dashboard", href: "/dashboard" }] : [])].map((link) => {
             const active = isActive(link.href);
             return (
               <Link

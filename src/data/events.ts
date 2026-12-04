@@ -22,6 +22,8 @@ export interface Event {
   tags: string[];
 }
 
+export const OFFICIAL_WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/EVo0dXZYrTt1ppqO9kHOvX";
+
 export const events: Event[] = [
   {
     id: "1",
@@ -41,7 +43,7 @@ export const events: Event[] = [
     registered: 186,
     fee: 250,
     allowExternalColleges: false,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITByteBattles3Official",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "2–4 Members",
     prizePool: "₹75,000 + Internships",
     tags: ["Hackathon", "24 Hours", "CMRIT Only"],
@@ -65,7 +67,7 @@ export const events: Event[] = [
     registered: 468,
     fee: 150,
     allowExternalColleges: true,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITAura26CulturalFest",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "Solo / Group",
     prizePool: "₹50,000 + Rolling Trophy",
     tags: ["AURA 26", "Cultural Fest", "All Colleges Open"],
@@ -89,7 +91,7 @@ export const events: Event[] = [
     registered: 69,
     fee: 199,
     allowExternalColleges: false,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITLLMOpsWorkshop26",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "Individual",
     prizePool: "Verified CoE Certificate",
     tags: ["Agentic AI", "LLMOps", "CMRIT Only"],
@@ -113,7 +115,7 @@ export const events: Event[] = [
     registered: 244,
     fee: 300,
     allowExternalColleges: true,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITSpardha26SportsFest",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "Individual / Squad",
     prizePool: "Championship Trophies & Medals",
     tags: ["SPARDHA 26", "Inter-College", "All Colleges Open"],
@@ -137,7 +139,7 @@ export const events: Event[] = [
     registered: 215,
     fee: 499,
     allowExternalColleges: true,
-    whatsappUrl: "https://chat.whatsapp.com/CMRTTEDx2026Delegates",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "Individual Delegate",
     prizePool: "Delegate Kit + Refreshments",
     tags: ["TEDx", "Cultural & Talks", "All Colleges Open"],
@@ -161,7 +163,7 @@ export const events: Event[] = [
     registered: 92,
     fee: 0,
     allowExternalColleges: false,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITTexplore2026IEEE",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "1–4 Members",
     prizePool: "₹25,000 Innovation Grant",
     tags: ["IEEE SB", "IoT & Robotics", "CMRIT Only"],
@@ -185,7 +187,7 @@ export const events: Event[] = [
     registered: 78,
     fee: 100,
     allowExternalColleges: false,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITHackAMatrix26",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "2–3 Members",
     prizePool: "₹15,000 + Certificates",
     tags: ["Data Science", "Algorithms", "CMRIT Only"],
@@ -209,7 +211,7 @@ export const events: Event[] = [
     registered: 118,
     fee: 0,
     allowExternalColleges: false,
-    whatsappUrl: "https://chat.whatsapp.com/CMRITCodeSprint26",
+    whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
     teamSize: "Individual",
     prizePool: "CodeChef Laddus + Placement Prep",
     tags: ["DSA", "Competitive Coding", "CMRIT Only"],

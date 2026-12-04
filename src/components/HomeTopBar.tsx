@@ -1,28 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CalendarDays, ChevronRight, Sparkles, Award } from "lucide-react";
 import CoeCalendarModal from "@/components/CoeCalendarModal";
 import { coeCalendarEntries } from "@/data/coeCalendar";
 
 export default function HomeTopBar() {
+  const router = useRouter();
   const [calendarOpen, setCalendarOpen] = useState(false);
 
   const featuredCoe = coeCalendarEntries.filter((e) => e.highlight).slice(0, 3);
 
+  useEffect(() => {
+    router.prefetch("/calendar");
+  }, [router]);
+
   return (
     <>
       <div className="home-top-bar">
-        {/* TOP-LEFT CORNER: CMRIT CoE Calendar Interactive Card */}
+        {/* TOP-LEFT CORNER: CMRIT CoE Calendar Interactive Card (whole board opens immediately on click) */}
         <div
           className="glass-card"
+          onClick={() => setCalendarOpen(true)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setCalendarOpen(true);
+            }
+          }}
+          title="Click anywhere on the CoE board to open full schedule immediately"
           style={{
             padding: "14px 18px",
             maxWidth: "490px",
             width: "100%",
             textAlign: "left",
             borderLeft: "4px solid var(--primary)",
+            cursor: "pointer",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "10px" }}>
@@ -105,7 +122,11 @@ export default function HomeTopBar() {
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "9px", fontSize: "11px" }}>
             <span style={{ color: "var(--text-muted)" }}>Jul 2026 – Feb 2027 · 40+ Scheduled Activities</span>
-            <Link href="/calendar" style={{ color: "var(--primary)", fontWeight: 700 }}>
+            <Link
+              href="/calendar"
+              onClick={(e) => e.stopPropagation()}
+              style={{ color: "var(--primary)", fontWeight: 700 }}
+            >
               Full Calendar →
             </Link>
           </div>

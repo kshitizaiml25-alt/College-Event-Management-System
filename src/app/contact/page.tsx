@@ -10,10 +10,8 @@ export default function ContactPage() {
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    await new Promise((res) => setTimeout(res, 800));
     setLoading(false);
     setSent(true);
     showToast("Message sent! Our team will get back to you shortly.", "success");

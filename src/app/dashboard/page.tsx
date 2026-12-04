@@ -38,7 +38,7 @@ import {
   removeEvent,
   resetDefaultEvents,
 } from "@/lib/eventsStore";
-import { isOpenToExternalColleges, type Event } from "@/data/events";
+import { isOpenToExternalColleges, OFFICIAL_WHATSAPP_GROUP_URL, type Event } from "@/data/events";
 import { useToast } from "@/context/ToastContext";
 import QrPass from "@/components/QrPass";
 import MiniDatePicker from "@/components/MiniDatePicker";
@@ -56,7 +56,7 @@ const EMPTY_EVENT_FORM = {
   fee: "0",
   description: "",
   formUrl: "https://forms.gle/PYgY2chrFMb9uGPZ8",
-  whatsappUrl: "https://chat.whatsapp.com/CMRITCampusHubEvents",
+  whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
   allowExternalColleges: false,
 };
 
@@ -168,7 +168,7 @@ export default function DashboardPage() {
       fee: String(ev.fee),
       description: ev.description,
       formUrl: ev.formUrl,
-      whatsappUrl: ev.whatsappUrl || "https://chat.whatsapp.com/CMRITCampusHubEvents",
+      whatsappUrl: ev.whatsappUrl || OFFICIAL_WHATSAPP_GROUP_URL,
       allowExternalColleges: isOpenToExternalColleges(ev),
     });
     setShowEventForm(true);
@@ -196,7 +196,7 @@ export default function DashboardPage() {
       detailedDescription:
         eventForm.description.trim() || "Official CMRIT department/club event managed via Admin Console.",
       formUrl: eventForm.formUrl.trim() || "https://forms.gle/PYgY2chrFMb9uGPZ8",
-      whatsappUrl: eventForm.whatsappUrl.trim() || "https://chat.whatsapp.com/CMRITCampusHubEvents",
+      whatsappUrl: eventForm.whatsappUrl.trim() || OFFICIAL_WHATSAPP_GROUP_URL,
       allowExternalColleges: eventForm.allowExternalColleges,
       tags: [
         eventForm.category,
@@ -878,7 +878,11 @@ export default function DashboardPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               {myRegistrations.map((reg) => {
                 const matchedEvent = allEvents.find((e) => e.id === reg.eventId);
-                const waUrl = reg.whatsappUrl || matchedEvent?.whatsappUrl;
+                const rawWa = reg.whatsappUrl || matchedEvent?.whatsappUrl;
+                const waUrl =
+                  rawWa && !rawWa.includes("chat.whatsapp.com/CMRIT")
+                    ? rawWa
+                    : OFFICIAL_WHATSAPP_GROUP_URL;
                 return (
                   <div
                     key={reg.id}

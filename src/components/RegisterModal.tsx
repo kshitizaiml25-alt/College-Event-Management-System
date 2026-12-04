@@ -92,9 +92,6 @@ export default function RegisterModal({
     }
 
     setErrors({});
-    setLoading(true);
-
-    await new Promise((res) => setTimeout(res, 800));
 
     const reg = addRegistration({
       eventId,

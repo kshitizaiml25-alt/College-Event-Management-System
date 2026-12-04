@@ -1,0 +1,11 @@
+   ▲ Next.js 15.5.29 (Turbopack)
+   - Local:        http://localhost:3099
+   - Network:      http://20.101.24.226:3099
+
+ ✓ Starting...
+ ✓ Ready in 2.3s
+ ○ Compiling / ...
+ ✓ Compiled / in 4.1s
+ ○ Compiling /_error ...
+ ✓ Compiled /_error in 1587ms
+ GET / 500 in 6045ms

@@ -1,0 +1,23 @@
+   ▲ Next.js 15.5.29
+   - Local:        http://localhost:3098
+   - Network:      http://20.101.24.226:3098
+
+ ✓ Starting...
+ ✓ Ready in 7.2s
+ ○ Compiling / ...
+ ✓ Compiled / in 5.7s (752 modules)
+ GET / 200 in 7286ms
+ ○ Compiling /events ...
+ ✓ Compiled /events in 1524ms (767 modules)
+ GET /events 200 in 2522ms
+ ✓ Compiled /calendar in 487ms (766 modules)
+ GET /calendar 200 in 1174ms
+ ○ Compiling /dashboard ...
+ ✓ Compiled /dashboard in 1208ms (900 modules)
+ GET /dashboard 200 in 1825ms
+ ○ Compiling /login ...
+ ✓ Compiled /login in 774ms (921 modules)
+ GET /login 200 in 1539ms
+ ○ Compiling /signup ...
+ ✓ Compiled /signup in 980ms (938 modules)
+ GET /signup 200 in 1898ms

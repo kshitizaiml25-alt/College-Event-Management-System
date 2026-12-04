@@ -1,8 +1,15 @@
 "use client";
 
-import { events as defaultEvents, type Event } from "@/data/events";
+import { events as defaultEvents, OFFICIAL_WHATSAPP_GROUP_URL, type Event } from "@/data/events";
 
 const EVENTS_STORE_KEY = "campushub_events_v2";
+
+function normalizeWhatsappUrl(url?: string): string {
+  if (!url || url.includes("chat.whatsapp.com/CMRIT")) {
+    return OFFICIAL_WHATSAPP_GROUP_URL;
+  }
+  return url;
+}
 
 function initializeEvents(): Event[] {
   if (typeof window === "undefined") return defaultEvents;
@@ -13,7 +20,21 @@ function initializeEvents(): Event[] {
       return defaultEvents;
     }
     const parsed = JSON.parse(raw) as Event[];
-    return Array.isArray(parsed) ? parsed : defaultEvents;
+    if (!Array.isArray(parsed)) return defaultEvents;
+
+    let changed = false;
+    const migrated = parsed.map((ev) => {
+      const normalized = normalizeWhatsappUrl(ev.whatsappUrl);
+      if (normalized !== ev.whatsappUrl) {
+        changed = true;
+        return { ...ev, whatsappUrl: normalized };
+      }
+      return ev;
+    });
+    if (changed) {
+      localStorage.setItem(EVENTS_STORE_KEY, JSON.stringify(migrated));
+    }
+    return migrated;
   } catch {
     return defaultEvents;
   }
