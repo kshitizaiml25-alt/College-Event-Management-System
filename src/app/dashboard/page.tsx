@@ -23,6 +23,7 @@ import {
   Trash2,
   RotateCcw,
   MessageCircle,
+  Mail,
 } from "lucide-react";
 import { getUser, logoutUser, getRoleLabel, canRegisterForEvents, type AuthUser } from "@/lib/auth";
 import {
@@ -77,6 +78,7 @@ export default function DashboardPage() {
   const [showEventForm, setShowEventForm] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
+  const [mailerStatus, setMailerStatus] = useState<{ senderEmail: string; liveEmailEnabled: boolean } | null>(null);
 
   function refreshData() {
     setRegistrations(getRegistrations());
@@ -92,6 +94,13 @@ export default function DashboardPage() {
     setUser(u);
     refreshData();
     setLoading(false);
+
+    if (u.role === "admin") {
+      fetch("/api/send-ticket")
+        .then((res) => res.json())
+        .then((d) => setMailerStatus({ senderEmail: d.senderEmail, liveEmailEnabled: Boolean(d.liveEmailEnabled) }))
+        .catch(() => {});
+    }
 
     const onSync = () => refreshData();
     window.addEventListener("campushub:registrations", onSync);
@@ -491,6 +500,37 @@ export default function DashboardPage() {
                 </button>
               </div>
             </div>
+
+            {mailerStatus && (
+              <div
+                style={{
+                  padding: "12px 16px",
+                  marginBottom: "18px",
+                  borderRadius: "12px",
+                  background: mailerStatus.liveEmailEnabled ? "rgba(22, 163, 74, 0.1)" : "rgba(245, 158, 11, 0.1)",
+                  border: `1px solid ${mailerStatus.liveEmailEnabled ? "rgba(22, 163, 74, 0.3)" : "rgba(245, 158, 11, 0.35)"}`,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  fontSize: "12.5px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--text-primary)" }}>
+                  <Mail size={15} style={{ color: mailerStatus.liveEmailEnabled ? "#16a34a" : "#d97706" }} />
+                  <span>
+                    Official Student Confirmation Sender:{" "}
+                    <strong className="mono">{mailerStatus.senderEmail}</strong>
+                  </span>
+                </div>
+                <span style={{ fontWeight: 700, color: mailerStatus.liveEmailEnabled ? "#16a34a" : "#d97706" }}>
+                  {mailerStatus.liveEmailEnabled
+                    ? "✓ Live Gmail SMTP Active"
+                    : "Pending Gmail App Password (paste SMTP_PASS in .env.local & restart)"}
+                </span>
+              </div>
+            )}
 
             {/* Add / Edit Event Form */}
             {showEventForm && (

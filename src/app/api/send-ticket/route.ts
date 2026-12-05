@@ -2,6 +2,19 @@ import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import QRCode from "qrcode";
 
+const DEFAULT_ADMIN_EMAIL = "admin7651@gmail.com";
+
+export async function GET() {
+  const senderEmail = process.env.SMTP_USER || DEFAULT_ADMIN_EMAIL;
+  const pass = process.env.SMTP_PASS?.trim() || "";
+  const liveEmailEnabled = Boolean(pass && !pass.includes("xxxx") && !pass.includes("your16char"));
+  return NextResponse.json({
+    senderEmail,
+    bccEmail: process.env.ADMIN_BCC_EMAIL || DEFAULT_ADMIN_EMAIL,
+    liveEmailEnabled,
+  });
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -155,10 +168,11 @@ export async function POST(req: Request) {
       </html>
     `;
 
-    const smtpUser = process.env.SMTP_USER;
-    const smtpPass = process.env.SMTP_PASS;
+    const smtpUser = process.env.SMTP_USER || DEFAULT_ADMIN_EMAIL;
+    const smtpPass = process.env.SMTP_PASS?.trim();
+    const bccEmail = process.env.ADMIN_BCC_EMAIL || DEFAULT_ADMIN_EMAIL;
 
-    if (smtpUser && smtpPass) {
+    if (smtpUser && smtpPass && !smtpPass.includes("xxxx") && !smtpPass.includes("your16char")) {
       const transporter = nodemailer.createTransport({
         service: process.env.SMTP_SERVICE || "gmail",
         host: process.env.SMTP_HOST || "smtp.gmail.com",
@@ -173,6 +187,8 @@ export async function POST(req: Request) {
       await transporter.sendMail({
         from: `"CampusHub CMRIT Events" <${smtpUser}>`,
         to: studentEmail,
+        replyTo: smtpUser,
+        ...(bccEmail && bccEmail.toLowerCase() !== studentEmail.toLowerCase() ? { bcc: bccEmail } : {}),
         subject,
         html: htmlContent,
       });
@@ -180,6 +196,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         emailSent: true,
+        sender: smtpUser,
         recipient: studentEmail,
         confirmationId,
       });

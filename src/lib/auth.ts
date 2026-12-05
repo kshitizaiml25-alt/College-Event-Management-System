@@ -139,9 +139,9 @@ const DEFAULT_ACCOUNTS: RegisteredUser[] = [
   {
     firstName: "Dr. Priya",
     lastName: "Sharma",
-    email: "admin@cmrit.ac.in",
+    email: "admin7651@gmail.com",
     role: "admin",
-    usn: "CMRIT-FAC-01",
+    usn: "CMRIT-ADM-01",
     department: "Student Affairs & I&E Cell",
     college: "CMR Institute of Technology, Bengaluru",
     passwordHash: hashPassword("admin123"),
@@ -163,15 +163,24 @@ export function getAccounts(): RegisteredUser[] {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(DEFAULT_ACCOUNTS));
       return DEFAULT_ACCOUNTS;
     }
+    // Migrate legacy demo admin email to admin7651@gmail.com and merge any missing defaults
+    let changed = false;
+    const upgraded = parsed.map((p) => {
+      if (p.email.toLowerCase() === "admin@cmrit.ac.in") {
+        changed = true;
+        return { ...p, email: "admin7651@gmail.com", usn: "CMRIT-ADM-01" };
+      }
+      return p;
+    });
     const missingDefaults = DEFAULT_ACCOUNTS.filter(
-      (def) => !parsed.some((p) => p.email.toLowerCase() === def.email.toLowerCase())
+      (def) => !upgraded.some((p) => p.email.toLowerCase() === def.email.toLowerCase())
     );
-    if (missingDefaults.length > 0) {
-      const merged = [...parsed, ...missingDefaults];
+    if (missingDefaults.length > 0 || changed) {
+      const merged = [...upgraded, ...missingDefaults];
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(merged));
       return merged;
     }
-    return parsed;
+    return upgraded;
   } catch {
     return DEFAULT_ACCOUNTS;
   }
