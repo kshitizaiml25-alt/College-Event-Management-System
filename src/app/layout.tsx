@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import AiChatbot from "@/components/AiChatbot";
+import RoutePrefetcher from "@/components/RoutePrefetcher";
 import { ToastProvider } from "@/context/ToastContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import "./global.css";
@@ -64,6 +65,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <div className="site-backdrop" aria-hidden="true" />
         <ThemeProvider>
           <ToastProvider>
+            <RoutePrefetcher />
             <Navbar />
             <main style={{ position: "relative", zIndex: 1 }}>{children}</main>
             <Footer />

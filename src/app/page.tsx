@@ -136,7 +136,6 @@ export default function HomePage() {
       <section
         style={{
           background: "var(--surface)",
-          backdropFilter: "blur(14px)",
           borderTop: "1px solid var(--border)",
           borderBottom: "1px solid var(--border)",
         }}

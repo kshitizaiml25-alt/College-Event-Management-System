@@ -24,8 +24,6 @@ export default function Footer() {
         zIndex: 1,
         borderTop: "1px solid var(--border)",
         background: "var(--surface)",
-        backdropFilter: "blur(14px)",
-        transition: "background 0.25s, border-color 0.25s",
       }}
     >
       <div

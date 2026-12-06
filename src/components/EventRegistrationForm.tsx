@@ -171,9 +171,9 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
     options: ["Active Participant", "Team Member", "General Attendee"],
   };
 
-  // Generate dynamic UPI Payment QR Code in Rupees when entering payment step
+  // Generate dynamic UPI Payment QR Code only when entering payment step (avoids regenerating on every keystroke)
   useEffect(() => {
-    if (isPaidEvent) {
+    if (isPaidEvent && step === "payment") {
       const upiLink = `upi://pay?pa=cmrit.events@okicici&pn=CMRIT%20CampusHub&am=${event.fee}&cu=INR&tn=${encodeURIComponent(
         `${event.title} (${form.usn || "CMRIT"})`
       )}`;
@@ -181,7 +181,7 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
         .then(setUpiQrUrl)
         .catch(() => setUpiQrUrl(""));
     }
-  }, [isPaidEvent, event.fee, event.title, form.usn]);
+  }, [isPaidEvent, step, event.fee, event.title, form.usn]);
 
   const openToExternal = isOpenToExternalColleges(event);
 
