@@ -229,7 +229,7 @@ export default function LoginPage() {
                   type="text"
                   placeholder={
                     role === "admin"
-                      ? "admin7651@gmail.com or Staff ID"
+                      ? "kshitijaman1235@gmail.com or Staff ID"
                       : role === "volunteer"
                       ? "volunteer@cmrit.ac.in or USN"
                       : "student@cmrit.ac.in or 1CR23CS042 / 1MV23CS099"

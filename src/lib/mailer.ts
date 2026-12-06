@@ -25,9 +25,9 @@ function escapeHtml(value: string): string {
 export async function sendRegistrationConfirmationEmail(
   payload: ConfirmationEmailPayload
 ): Promise<{ sent: boolean; error?: string }> {
-  const adminEmail = process.env.SMTP_USER || "admin7651@gmail.com";
+  const adminEmail = process.env.SMTP_USER || "kshitijaman1235@gmail.com";
   const appPassword = process.env.SMTP_PASS?.trim();
-  const bccEmail = process.env.ADMIN_BCC_EMAIL || "admin7651@gmail.com";
+  const bccEmail = process.env.ADMIN_BCC_EMAIL || "kshitijaman1235@gmail.com";
 
   if (!adminEmail || !appPassword) {
     console.error("[Mailer] Missing SMTP_USER or SMTP_PASS in environment variables.");

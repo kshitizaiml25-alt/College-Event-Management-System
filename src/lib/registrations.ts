@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-//  Registration & QR Check-in Store — localStorage persistence
+//  Registration & Single-Use Barcode Check-in Store
 // ─────────────────────────────────────────────────────────────
 
 export interface Registration {
@@ -25,6 +25,7 @@ export interface Registration {
   paymentMethod: "Free Entry" | "UPI" | "Card / NetBanking";
   transactionId: string;
   checkedIn: boolean;
+  scanCount?: number;
   checkedInAt?: string;
   checkedInBy?: string;
   whatsappUrl?: string;
@@ -60,6 +61,7 @@ export function addRegistration(
     registrationCode: code,
     confirmationId: code,
     checkedIn: false,
+    scanCount: 0,
     registeredAt: new Date().toISOString(),
   };
   all.push(newReg);
@@ -79,7 +81,7 @@ export function isAlreadyRegistered(eventId: string, email: string, usn?: string
   );
 }
 
-/** Find ticket by registration code or USN (for Volunteer/Admin check-in) */
+/** Find ticket by registration/barcode code, USN, or name */
 export function findRegistrationsByQuery(query: string): Registration[] {
   const q = query.trim().toUpperCase();
   if (!q) return [];
@@ -92,23 +94,79 @@ export function findRegistrationsByQuery(query: string): Registration[] {
   );
 }
 
-/** Mark attendee checked in at venue */
-export function toggleCheckIn(regId: string, volunteerEmail: string): Registration | null {
+/** Find exact registration matching a barcode string */
+export function findRegistrationByExactBarcode(code: string): Registration | null {
+  const clean = code.trim().toUpperCase();
+  if (!clean) return null;
+  return (
+    getRegistrations().find(
+      (r) =>
+        r.registrationCode?.toUpperCase() === clean ||
+        r.confirmationId?.toUpperCase() === clean
+    ) || null
+  );
+}
+
+/**
+ * STRICT ONE-TIME BARCODE SCANNER:
+ * Consumes ticket on 1st scan only. Rejects duplicate scans permanently.
+ */
+export function scanTicketOnce(
+  regIdOrCode: string,
+  scannerEmail: string
+): {
+  valid: boolean;
+  alreadyScanned: boolean;
+  registration: Registration | null;
+  message: string;
+} {
   const all = getRegistrations();
-  const idx = all.findIndex((r) => r.id === regId);
-  if (idx === -1) return null;
+  const target = regIdOrCode.trim().toUpperCase();
+  const idx = all.findIndex(
+    (r) =>
+      r.id === regIdOrCode ||
+      r.registrationCode?.toUpperCase() === target ||
+      r.confirmationId?.toUpperCase() === target
+  );
+
+  if (idx === -1) {
+    return {
+      valid: false,
+      alreadyScanned: false,
+      registration: null,
+      message: `No registration found for barcode "${regIdOrCode}".`,
+    };
+  }
 
   const current = all[idx];
+  if (current.checkedIn) {
+    return {
+      valid: false,
+      alreadyScanned: true,
+      registration: current,
+      message: `ALREADY SCANNED ONCE! Duplicate scan blocked for ${current.name} (${current.usn}). First scanned at ${new Date(
+        current.checkedInAt || current.registeredAt
+      ).toLocaleString()}.`,
+    };
+  }
+
   const updated: Registration = {
     ...current,
-    checkedIn: !current.checkedIn,
-    checkedInAt: !current.checkedIn ? new Date().toISOString() : undefined,
-    checkedInBy: !current.checkedIn ? volunteerEmail : undefined,
+    checkedIn: true,
+    scanCount: 1,
+    checkedInAt: new Date().toISOString(),
+    checkedInBy: scannerEmail,
   };
   all[idx] = updated;
   localStorage.setItem(KEY, JSON.stringify(all));
   window.dispatchEvent(new Event("campushub:registrations"));
-  return updated;
+
+  return {
+    valid: true,
+    alreadyScanned: false,
+    registration: updated,
+    message: `VALID 1ST SCAN — Admitted ${updated.name} (${updated.usn}). QR Code is now permanently locked.`,
+  };
 }
 
 export function clearRegistrations(): void {

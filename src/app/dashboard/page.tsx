@@ -24,12 +24,15 @@ import {
   RotateCcw,
   MessageCircle,
   Mail,
+  Lock,
+  AlertTriangle,
 } from "lucide-react";
 import { getUser, logoutUser, getRoleLabel, canRegisterForEvents, type AuthUser } from "@/lib/auth";
 import {
   getRegistrations,
   findRegistrationsByQuery,
-  toggleCheckIn,
+  findRegistrationByExactBarcode,
+  scanTicketOnce,
   type Registration,
 } from "@/lib/registrations";
 import {
@@ -79,6 +82,16 @@ export default function DashboardPage() {
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
   const [mailerStatus, setMailerStatus] = useState<{ senderEmail: string; liveEmailEnabled: boolean } | null>(null);
+  const [barcodeInput, setBarcodeInput] = useState("");
+  const [scanResult, setScanResult] = useState<{
+    valid: boolean;
+    alreadyScanned: boolean;
+    message: string;
+    studentName?: string;
+    usn?: string;
+    eventTitle?: string;
+  } | null>(null);
+  const [sendingPassId, setSendingPassId] = useState<string | null>(null);
 
   function refreshData() {
     setRegistrations(getRegistrations());
@@ -142,17 +155,114 @@ export default function DashboardPage() {
     [registrations]
   );
 
-  function handleToggleCheckIn(regId: string) {
+  async function handleOneTimeBarcodeScan(codeOrId: string, matchedReg?: Registration) {
     if (!user) return;
-    const updated = toggleCheckIn(regId, user.email);
-    if (updated) {
+    const rawCode = (matchedReg?.registrationCode || matchedReg?.confirmationId || codeOrId).trim();
+    if (!rawCode) {
+      showToast("Enter or scan a barcode ID first.", "warning");
+      return;
+    }
+
+    const foundReg = matchedReg || findRegistrationByExactBarcode(rawCode) || undefined;
+
+    // 1. Verify against server-side single-use barcode ledger
+    try {
+      const res = await fetch("/api/verify-ticket", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: rawCode,
+          scannerEmail: user.email,
+          studentName: foundReg?.name,
+          usn: foundReg?.usn,
+          eventTitle: foundReg?.eventTitle,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || data.alreadyScanned || !data.valid) {
+        // Also ensure localStorage reflects consumed lock
+        if (foundReg && !foundReg.checkedIn) {
+          scanTicketOnce(foundReg.id, user.email);
+          refreshData();
+        }
+        setScanResult({
+          valid: false,
+          alreadyScanned: true,
+          message: data.message || "QR Code already scanned once — duplicate entry blocked!",
+          studentName: foundReg?.name || data.record?.studentName,
+          usn: foundReg?.usn || data.record?.usn,
+          eventTitle: foundReg?.eventTitle || data.record?.eventTitle,
+        });
+        showToast("BLOCKED: This QR Code was already scanned once!", "error");
+        return;
+      }
+
+      // First valid scan: permanently lock locally too
+      if (foundReg) {
+        scanTicketOnce(foundReg.id, user.email);
+        refreshData();
+      }
+      setScanResult({
+        valid: true,
+        alreadyScanned: false,
+        message: data.message,
+        studentName: foundReg?.name || data.record?.studentName,
+        usn: foundReg?.usn || data.record?.usn,
+        eventTitle: foundReg?.eventTitle || data.record?.eventTitle,
+      });
+      showToast(`1st Scan Admitted: ${foundReg?.name || rawCode} (QR Code now locked)`, "success");
+    } catch {
+      // Offline/local fallback using single-use localStorage scanner
+      const localRes = scanTicketOnce(rawCode, user.email);
       refreshData();
-      showToast(
-        updated.checkedIn
-          ? `Checked in ${updated.name} (${updated.usn})!`
-          : `Reverted check-in for ${updated.name}`,
-        updated.checkedIn ? "success" : "info"
-      );
+      setScanResult({
+        valid: localRes.valid,
+        alreadyScanned: localRes.alreadyScanned,
+        message: localRes.message,
+        studentName: localRes.registration?.name,
+        usn: localRes.registration?.usn,
+        eventTitle: localRes.registration?.eventTitle,
+      });
+      showToast(localRes.message, localRes.valid ? "success" : "error");
+    }
+  }
+
+  async function handleSendBarcodeEmail(r: Registration) {
+    setSendingPassId(r.id);
+    try {
+      const matchedEvent = allEvents.find((e) => e.id === r.eventId);
+      const res = await fetch("/api/send-ticket", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName: r.name,
+          studentUsn: r.usn,
+          studentEmail: r.email,
+          department: `${r.department || "CMRIT"} (${r.semester || ""})`,
+          eventTitle: r.eventTitle,
+          eventDate: r.eventDate,
+          eventVenue: r.eventVenue,
+          eventCategory: r.eventCategory,
+          confirmationId: r.registrationCode || r.confirmationId,
+          college: r.college,
+          year: r.eventSpecificAnswer || r.year,
+          feeAmount: r.feeAmount ?? 0,
+          paymentMethod: r.paymentMethod || "Free Entry",
+          transactionId: r.transactionId || r.confirmationId,
+          whatsappUrl: r.whatsappUrl || matchedEvent?.whatsappUrl || OFFICIAL_WHATSAPP_GROUP_URL,
+        }),
+      });
+      const data = await res.json();
+      if (data.emailSent) {
+        showToast(`Single-use QR Code emailed from ${data.sender || "kshitijaman1235@gmail.com"} to ${r.email}`, "success");
+      } else {
+        showToast(`QR pass ready for ${r.email} (add Gmail App Password in .env.local to send live)`, "info");
+      }
+    } catch {
+      showToast("Failed to dispatch QR code email.", "error");
+    } finally {
+      setSendingPassId(null);
     }
   }
 
@@ -787,13 +897,88 @@ export default function DashboardPage() {
           <div className="glass-card" style={{ padding: "24px", marginBottom: "38px" }}>
             <div style={{ marginBottom: "16px" }}>
               <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
-                <QrCode size={19} style={{ color: "var(--primary)" }} />
-                Gate QR / Registration Code Verification Desk
+                <QrCode size={20} style={{ color: "var(--primary)" }} />
+                Single-Use QR Code Scanner &amp; Gate Verification Desk
               </h2>
               <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
-                Verify Registration Codes or Student USNs, check ₹ payment status, and mark attendance check-in.
+                Each student&apos;s QR code scans <strong>only once</strong>. Scanning a used QR code a second time is automatically blocked.
               </p>
             </div>
+
+            {/* Instant Single-Use QR Code Scanner Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleOneTimeBarcodeScan(barcodeInput);
+                setBarcodeInput("");
+              }}
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                padding: "14px",
+                borderRadius: "13px",
+                background: "var(--surface-alt)",
+                border: "1px solid var(--border-subtle)",
+                marginBottom: "16px",
+              }}
+            >
+              <div style={{ position: "relative", flex: 1, minWidth: "230px" }}>
+                <QrCode size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--primary)" }} />
+                <input
+                  className="input-field mono"
+                  placeholder="Scan QR or paste Pass Code (e.g. CMRIT26-E1-...)"
+                  value={barcodeInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    // Auto-extract `code` if a full QR JSON payload is scanned into the input
+                    if (val.trim().startsWith("{")) {
+                      try {
+                        const parsed = JSON.parse(val);
+                        if (parsed.code) {
+                          setBarcodeInput(String(parsed.code).toUpperCase());
+                          return;
+                        }
+                      } catch {
+                        // keep raw input while typing
+                      }
+                    }
+                    setBarcodeInput(val.toUpperCase());
+                  }}
+                  style={{ paddingLeft: "38px" }}
+                />
+              </div>
+              <button type="submit" className="primary-btn" style={{ padding: "10px 18px", fontSize: "13px" }}>
+                Scan QR Code (1-Time Only)
+              </button>
+            </form>
+
+            {scanResult && (
+              <div
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: "12px",
+                  marginBottom: "16px",
+                  background: scanResult.valid ? "rgba(22, 163, 74, 0.12)" : "rgba(239, 68, 68, 0.12)",
+                  border: `1px solid ${scanResult.valid ? "rgba(22, 163, 74, 0.38)" : "rgba(239, 68, 68, 0.4)"}`,
+                  color: scanResult.valid ? "#16a34a" : "#ef4444",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "10px",
+                  fontSize: "13px",
+                }}
+              >
+                {scanResult.valid ? <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: "2px" }} /> : <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: "2px" }} />}
+                <div>
+                  <div style={{ fontWeight: 800, marginBottom: "2px" }}>{scanResult.message}</div>
+                  {scanResult.studentName && (
+                    <div style={{ color: "var(--text-primary)", fontSize: "12.5px" }}>
+                      Student: <strong>{scanResult.studentName}</strong> {scanResult.usn ? `(${scanResult.usn})` : ""} · Event: <strong>{scanResult.eventTitle}</strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
               <div style={{ position: "relative", flex: 1, minWidth: "230px" }}>
@@ -865,7 +1050,19 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleSendBarcodeEmail(r)}
+                          disabled={sendingPassId === r.id}
+                          className="outline-btn"
+                          style={{ padding: "7px 11px", fontSize: "12px" }}
+                          title="Send Single-Use QR Code email from kshitijaman1235@gmail.com"
+                        >
+                          <Mail size={13} /> {sendingPassId === r.id ? "Sending…" : "Email QR Pass"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setActivePass(r)}
@@ -876,18 +1073,27 @@ export default function DashboardPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleToggleCheckIn(r.id)}
+                        onClick={() => handleOneTimeBarcodeScan(r.registrationCode || r.confirmationId, r)}
                         style={{
                           padding: "8px 14px",
                           borderRadius: "9px",
                           border: "none",
                           fontSize: "12px",
                           fontWeight: 700,
-                          background: r.checkedIn ? "#16a34a" : "var(--primary)",
+                          background: r.checkedIn ? "#475569" : "var(--primary)",
                           color: "#ffffff",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
                         }}
                       >
-                        {r.checkedIn ? "✓ Checked In" : "Verify & Check In"}
+                        {r.checkedIn ? (
+                          <>
+                            <Lock size={12} /> Scanned Once (Locked)
+                          </>
+                        ) : (
+                          "Scan Once & Admit"
+                        )}
                       </button>
                     </div>
                   </div>
@@ -1163,6 +1369,8 @@ export default function DashboardPage() {
               feeAmount={activePass.feeAmount ?? 0}
               paymentMethod={activePass.paymentMethod || "Free Entry"}
               transactionId={activePass.transactionId || activePass.confirmationId}
+              checkedIn={activePass.checkedIn}
+              checkedInAt={activePass.checkedInAt}
             />
           </div>
         </div>

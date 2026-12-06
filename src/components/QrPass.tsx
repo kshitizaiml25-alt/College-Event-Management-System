@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, Check, Printer, Download, ShieldCheck, IndianRupee } from "lucide-react";
+import { Copy, Check, Printer, Download, ShieldCheck, IndianRupee, Lock } from "lucide-react";
 
 interface QrPassProps {
   registrationCode: string;
@@ -18,6 +18,8 @@ interface QrPassProps {
   feeAmount: number;
   paymentMethod: string;
   transactionId: string;
+  checkedIn?: boolean;
+  checkedInAt?: string;
 }
 
 export default function QrPass({
@@ -34,6 +36,8 @@ export default function QrPass({
   feeAmount,
   paymentMethod,
   transactionId,
+  checkedIn = false,
+  checkedInAt,
 }: QrPassProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
@@ -45,9 +49,9 @@ export default function QrPass({
       usn,
       name,
       event: eventTitle,
+      singleUse: true,
       feeINR: feeAmount,
       txn: transactionId,
-      verified: true,
     });
 
     QRCode.toDataURL(payload, {
@@ -91,7 +95,9 @@ export default function QrPass({
       {/* Top Institutional Banner */}
       <div
         style={{
-          background: "linear-gradient(135deg, #4f46e5 0%, #0284c7 100%)",
+          background: checkedIn
+            ? "linear-gradient(135deg, #475569 0%, #334155 100%)"
+            : "linear-gradient(135deg, #4f46e5 0%, #0284c7 100%)",
           padding: "14px 20px",
           color: "#ffffff",
           display: "flex",
@@ -102,22 +108,35 @@ export default function QrPass({
         }}
       >
         <div>
-          <div style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "0.08em", opacity: 0.9 }}>
-            CMR INSTITUTE OF TECHNOLOGY · EVENT ENTRY PASS
+          <div style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "0.08em", opacity: 0.92 }}>
+            CMRIT · SINGLE-USE QR CODE ENTRY PASS
           </div>
           <div style={{ fontSize: "16px", fontWeight: 800, marginTop: "2px" }}>{eventTitle}</div>
         </div>
-        <span
-          style={{
-            padding: "4px 10px",
-            borderRadius: "999px",
-            background: "rgba(255,255,255,0.2)",
-            fontSize: "11px",
-            fontWeight: 700,
-          }}
-        >
-          {eventCategory}
-        </span>
+        <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+          <span
+            style={{
+              padding: "4px 10px",
+              borderRadius: "999px",
+              background: checkedIn ? "rgba(239, 68, 68, 0.9)" : "rgba(16, 185, 129, 0.9)",
+              fontSize: "10.5px",
+              fontWeight: 800,
+            }}
+          >
+            {checkedIn ? "USED · SCANNED ONCE" : "VALID · 1 SCAN ONLY"}
+          </span>
+          <span
+            style={{
+              padding: "4px 10px",
+              borderRadius: "999px",
+              background: "rgba(255,255,255,0.2)",
+              fontSize: "11px",
+              fontWeight: 700,
+            }}
+          >
+            {eventCategory}
+          </span>
+        </div>
       </div>
 
       {/* Main Pass Body */}
@@ -130,11 +149,11 @@ export default function QrPass({
           alignItems: "center",
         }}
       >
-        {/* Scannable QR Code */}
+        {/* Scannable Single-Use QR Code */}
         <div
           style={{
             background: "#ffffff",
-            padding: "12px",
+            padding: "14px",
             borderRadius: "14px",
             border: "1px solid #e2e8f0",
             textAlign: "center",
@@ -144,16 +163,18 @@ export default function QrPass({
           {qrDataUrl ? (
             <img
               src={qrDataUrl}
-              alt={`Entry QR Code for ${registrationCode}`}
-              style={{ width: "148px", height: "148px", display: "block" }}
+              alt={`Single-Use Entry QR Code for ${registrationCode}`}
+              style={{ width: "160px", height: "160px", display: "block", opacity: checkedIn ? 0.45 : 1 }}
             />
           ) : (
-            <div style={{ width: "148px", height: "148px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", color: "#64748b" }}>
+            <div style={{ width: "160px", height: "160px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", color: "#64748b" }}>
               Generating QR…
             </div>
           )}
-          <div style={{ fontSize: "10px", fontWeight: 700, color: "#4f46e5", marginTop: "6px" }}>
-            SCAN AT VENUE GATE
+          <div style={{ fontSize: "10px", fontWeight: 800, color: checkedIn ? "#dc2626" : "#4f46e5", marginTop: "8px", letterSpacing: "0.04em" }}>
+            {checkedIn
+              ? `SCANNED AT ${checkedInAt ? new Date(checkedInAt).toLocaleTimeString() : "GATE"}`
+              : "SINGLE-USE QR · 1 SCAN ONLY"}
           </div>
         </div>
 
@@ -161,7 +182,7 @@ export default function QrPass({
         <div style={{ minWidth: "200px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
             <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--primary)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-              Registration Code
+              Single-Use QR Pass Code
             </span>
             <button
               type="button"
@@ -185,11 +206,11 @@ export default function QrPass({
           <div
             className="mono"
             style={{
-              fontSize: "20px",
+              fontSize: "19px",
               fontWeight: 800,
               color: "var(--text-primary)",
               letterSpacing: "0.05em",
-              marginBottom: "14px",
+              marginBottom: "10px",
               wordBreak: "break-all",
             }}
           >
@@ -203,7 +224,7 @@ export default function QrPass({
               gap: "8px 14px",
               fontSize: "12.5px",
               color: "var(--text-secondary)",
-              paddingTop: "12px",
+              paddingTop: "10px",
               borderTop: "1px dashed var(--border-subtle)",
             }}
           >
@@ -252,8 +273,9 @@ export default function QrPass({
           gap: "10px",
         }}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#16a34a", fontWeight: 600 }}>
-          <ShieldCheck size={15} /> Verified Official CMRIT QR Pass
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: checkedIn ? "#ef4444" : "#16a34a", fontWeight: 700 }}>
+          {checkedIn ? <Lock size={14} /> : <ShieldCheck size={15} />}
+          {checkedIn ? "QR Pass Locked (1/1 Scans Used)" : "Active · Valid for 1 QR Gate Scan"}
         </span>
         <div style={{ display: "flex", gap: "8px" }}>
           <button type="button" onClick={downloadQr} className="outline-btn" style={{ padding: "6px 12px", fontSize: "12px" }}>

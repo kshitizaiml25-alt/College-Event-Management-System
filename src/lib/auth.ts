@@ -139,12 +139,12 @@ const DEFAULT_ACCOUNTS: RegisteredUser[] = [
   {
     firstName: "Dr. Priya",
     lastName: "Sharma",
-    email: "admin7651@gmail.com",
+    email: "kshitijaman1235@gmail.com",
     role: "admin",
     usn: "CMRIT-ADM-01",
     department: "Student Affairs & I&E Cell",
     college: "CMR Institute of Technology, Bengaluru",
-    passwordHash: hashPassword("admin123"),
+    passwordHash: hashPassword("Aman@12345"),
     createdAt: "2026-07-20T10:00:00.000Z",
   },
 ];
@@ -163,15 +163,29 @@ export function getAccounts(): RegisteredUser[] {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(DEFAULT_ACCOUNTS));
       return DEFAULT_ACCOUNTS;
     }
-    // Migrate legacy demo admin email to admin7651@gmail.com and merge any missing defaults
+    // Migrate legacy demo admin emails, revoke removed admin emails, and merge missing defaults
     let changed = false;
-    const upgraded = parsed.map((p) => {
-      if (p.email.toLowerCase() === "admin@cmrit.ac.in") {
-        changed = true;
-        return { ...p, email: "admin7651@gmail.com", usn: "CMRIT-ADM-01" };
-      }
-      return p;
-    });
+    const upgraded = parsed
+      .filter((p) => {
+        if (p.email.toLowerCase() === "kshitiz.aiml25@cmrit.ac.in" && p.role === "admin") {
+          changed = true;
+          return false;
+        }
+        return true;
+      })
+      .map((p) => {
+        const low = p.email.toLowerCase();
+        if (low === "admin@cmrit.ac.in" || low === "admin7651@gmail.com") {
+          changed = true;
+          return {
+            ...p,
+            email: "kshitijaman1235@gmail.com",
+            usn: "CMRIT-ADM-01",
+            passwordHash: hashPassword("Aman@12345"),
+          };
+        }
+        return p;
+      });
     const missingDefaults = DEFAULT_ACCOUNTS.filter(
       (def) => !upgraded.some((p) => p.email.toLowerCase() === def.email.toLowerCase())
     );
@@ -220,6 +234,14 @@ export function registerAccount(data: {
 
   const emailClean = data.email.trim().toLowerCase();
   const usnClean = data.usn.trim().toUpperCase();
+
+  if (data.role === "admin" && emailClean === "kshitiz.aiml25@cmrit.ac.in") {
+    return {
+      success: false,
+      error: "Admin access has been removed for kshitiz.aiml25@cmrit.ac.in. Please sign up as a Student or use the official Admin account.",
+    };
+  }
+
   const accounts = getAccounts();
 
   const existing = accounts.find(
@@ -286,6 +308,14 @@ export function authenticateUser(
   }
 
   const clean = identifier.trim().toLowerCase();
+
+  if (selectedRole === "admin" && clean === "kshitiz.aiml25@cmrit.ac.in") {
+    return {
+      success: false,
+      error: "Admin access for kshitiz.aiml25@cmrit.ac.in has been removed. Sign in with the official Admin account (kshitijaman1235@gmail.com).",
+    };
+  }
+
   const accounts = getAccounts();
 
   const account = accounts.find(
@@ -344,6 +374,10 @@ export function getUser(): AuthUser | null {
       if (!data) return null;
       const parsed = JSON.parse(data) as AuthUser;
       if (!parsed.role) parsed.role = "student";
+      if (parsed.email?.toLowerCase() === "kshitiz.aiml25@cmrit.ac.in" && parsed.role === "admin") {
+        localStorage.removeItem(ACTIVE_USER_KEY);
+        return null;
+      }
       return parsed;
     } catch {
       return null;
