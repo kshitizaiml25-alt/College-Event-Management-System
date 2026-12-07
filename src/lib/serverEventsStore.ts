@@ -87,6 +87,22 @@ export function incrementServerEventRegistered(id: string): Event | null {
   return updatedItem;
 }
 
+export function decrementServerEventRegistered(id: string): Event | null {
+  const current = getServerEvents();
+  const idx = current.findIndex((e) => e.id === id);
+  if (idx === -1) return null;
+
+  const nextCount = Math.max(0, (Number(current[idx].registered) || 0) - 1);
+  const updatedItem: Event = {
+    ...current[idx],
+    registered: nextCount,
+  };
+  const updated = [...current];
+  updated[idx] = updatedItem;
+  writeJsonStore(EVENTS_FILE, updated);
+  return updatedItem;
+}
+
 export function removeServerEvent(id: string): boolean {
   const current = getServerEvents();
   const filtered = current.filter((e) => e.id !== id);

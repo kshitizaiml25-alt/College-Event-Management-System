@@ -1,7 +1,11 @@
 import type { Registration } from "@/types/campus";
 import { readJsonStore, writeJsonStore } from "@/lib/serverJsonStore";
-import { getAllLedgerRecords, registerIssuedBarcode } from "@/lib/barcodeLedger";
-import { getServerEventById, incrementServerEventRegistered } from "@/lib/serverEventsStore";
+import { getAllLedgerRecords, registerIssuedBarcode, removeIssuedBarcode } from "@/lib/barcodeLedger";
+import {
+  decrementServerEventRegistered,
+  getServerEventById,
+  incrementServerEventRegistered,
+} from "@/lib/serverEventsStore";
 
 const REGISTRATIONS_FILE = "registrations.json";
 
@@ -141,4 +145,29 @@ export function markServerRegistrationCheckedIn(code: string, scannerEmail: stri
   all[idx] = updated;
   writeJsonStore(REGISTRATIONS_FILE, all);
   return updated;
+}
+
+export function removeServerRegistration(idOrCode: string): {
+  removed: boolean;
+  registration?: Registration;
+} {
+  const targetClean = idOrCode.trim();
+  const targetUpper = targetClean.toUpperCase();
+  const all = getServerRegistrations();
+  const idx = all.findIndex(
+    (r) =>
+      r.id === targetClean ||
+      r.registrationCode?.toUpperCase() === targetUpper ||
+      r.confirmationId?.toUpperCase() === targetUpper
+  );
+  if (idx === -1) return { removed: false };
+
+  const [removedItem] = all.splice(idx, 1);
+  writeJsonStore(REGISTRATIONS_FILE, all);
+  decrementServerEventRegistered(removedItem.eventId);
+  const code = removedItem.registrationCode || removedItem.confirmationId;
+  if (code) {
+    removeIssuedBarcode(code);
+  }
+  return { removed: true, registration: removedItem };
 }

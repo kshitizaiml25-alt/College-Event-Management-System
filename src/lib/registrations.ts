@@ -80,6 +80,23 @@ export async function createRegistrationOnServer(
   return { success: true, registration: created };
 }
 
+/** Delete/cancel a registration as Admin (releases event seat & removes QR ledger entry) */
+export async function removeRegistrationOnServer(
+  id: string
+): Promise<{ success: boolean; error?: string }> {
+  const res = await fetch(`/api/registrations?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    return { success: false, error: data.error || "Failed to remove registration." };
+  }
+  const filtered = getRegistrations().filter((r) => r.id !== id && r.registrationCode !== id);
+  saveRegistrationsCache(filtered, true);
+  syncEventsFromServer().catch(() => {});
+  return { success: true };
+}
+
 export function addRegistration(
   reg: Omit<Registration, "id" | "registeredAt" | "confirmationId" | "registrationCode" | "checkedIn">
 ): Registration {

@@ -187,3 +187,44 @@ export function getRoleLabel(role: UserRole): string {
   if (role === "volunteer") return "Volunteer";
   return "Student";
 }
+
+export async function requestPasswordResetClient(
+  identifier: string
+): Promise<{ success: boolean; maskedEmail?: string; message?: string; error?: string }> {
+  try {
+    const res = await fetch("/api/auth/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "request", identifier }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      return { success: false, error: data.error || "Failed to send reset code." };
+    }
+    return { success: true, maskedEmail: data.maskedEmail, message: data.message };
+  } catch {
+    return { success: false, error: "Unable to reach password reset service." };
+  }
+}
+
+export async function confirmPasswordResetClient(params: {
+  identifier: string;
+  code: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch("/api/auth/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "confirm", ...params }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      return { success: false, error: data.error || "Failed to reset password." };
+    }
+    return { success: true, message: data.message };
+  } catch {
+    return { success: false, error: "Unable to reach password reset service." };
+  }
+}

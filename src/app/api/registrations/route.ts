@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionUserFromCookies } from "@/lib/serverAuthStore";
-import { addServerRegistration, getServerRegistrations } from "@/lib/serverRegistrationsStore";
+import {
+  addServerRegistration,
+  getServerRegistrations,
+  removeServerRegistration,
+} from "@/lib/serverRegistrationsStore";
 
 export async function GET() {
   const user = await getSessionUserFromCookies();
@@ -49,4 +53,23 @@ export async function POST(req: Request) {
     const msg = err instanceof Error ? err.message : "Failed to save registration";
     return NextResponse.json({ success: false, error: msg }, { status: 500 });
   }
+}
+
+export async function DELETE(req: Request) {
+  const user = await getSessionUserFromCookies();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ success: false, error: "Admin authorization required" }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  const id = searchParams.get("id")?.trim();
+  if (!id) {
+    return NextResponse.json({ success: false, error: "Registration id is required" }, { status: 400 });
+  }
+
+  const res = removeServerRegistration(id);
+  if (!res.removed) {
+    return NextResponse.json({ success: false, error: "Registration not found" }, { status: 404 });
+  }
+  return NextResponse.json({ success: true, removed: res.registration });
 }

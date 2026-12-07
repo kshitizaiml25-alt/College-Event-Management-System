@@ -32,6 +32,19 @@ export function getMailerConfigStatus() {
   };
 }
 
+function createGmailTransporter(smtpUser: string, smtpPass: string) {
+  return nodemailer.createTransport({
+    service: process.env.SMTP_SERVICE || "gmail",
+    host: process.env.SMTP_HOST || "smtp.gmail.com",
+    port: Number(process.env.SMTP_PORT) || 465,
+    secure: true,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+  });
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -202,16 +215,7 @@ export async function sendQrTicketEmail(payload: TicketEmailPayload): Promise<{
 
   if (smtpUser && smtpPass && liveEmailEnabled) {
     try {
-      const transporter = nodemailer.createTransport({
-        service: process.env.SMTP_SERVICE || "gmail",
-        host: process.env.SMTP_HOST || "smtp.gmail.com",
-        port: Number(process.env.SMTP_PORT) || 465,
-        secure: true,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-      });
+      const transporter = createGmailTransporter(smtpUser, smtpPass);
 
       await transporter.sendMail({
         from: `"CampusHub CMRIT Admin" <${smtpUser}>`,
@@ -264,4 +268,54 @@ export async function sendQrTicketEmail(payload: TicketEmailPayload): Promise<{
   }
 
   return { emailSent: false, simulated: true, sender: smtpUser, qrDataUrl };
+}
+
+/** Sends a 6-digit password reset OTP via Gmail SMTP */
+export async function sendPasswordResetEmail(params: {
+  email: string;
+  firstName: string;
+  role: string;
+  code: string;
+}): Promise<{ sent: boolean; sender: string; error?: string }> {
+  const { senderEmail: smtpUser, liveEmailEnabled } = getMailerConfigStatus();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+
+  if (!smtpUser || !smtpPass || !liveEmailEnabled) {
+    return { sent: false, sender: smtpUser, error: "Gmail SMTP password is not configured." };
+  }
+
+  try {
+    const transporter = createGmailTransporter(smtpUser, smtpPass);
+    const safeName = escapeHtml(params.firstName || "User");
+    const safeCode = escapeHtml(params.code);
+    const safeRole = escapeHtml(params.role.toUpperCase());
+
+    await transporter.sendMail({
+      from: `"CampusHub CMRIT Security" <${smtpUser}>`,
+      to: params.email,
+      replyTo: smtpUser,
+      subject: `Password Reset Code (${params.code}) · CampusHub CMRIT`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 28px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff; color: #0f172a;">
+          <h2 style="margin: 0 0 8px; color: #4f46e5;">Password Reset Request</h2>
+          <p style="margin: 0 0 18px; font-size: 14px; color: #475569;">
+            Hello <strong>${safeName}</strong> (${safeRole}), use the 6-digit verification code below to reset your CampusHub password. It expires in <strong>15 minutes</strong>.
+          </p>
+          <div style="background: #f8fafc; border: 1px dashed #6366f1; border-radius: 12px; padding: 18px; text-align: center; margin-bottom: 18px;">
+            <span style="font-family: 'Courier New', Courier, monospace; font-size: 30px; font-weight: 800; letter-spacing: 0.2em; color: #1e1b4b;">
+              ${safeCode}
+            </span>
+          </div>
+          <p style="margin: 0; font-size: 12px; color: #64748b;">
+            If you did not request a password reset, you can safely ignore this email. Sent from ${escapeHtml(smtpUser)}.
+          </p>
+        </div>
+      `,
+    });
+
+    return { sent: true, sender: smtpUser };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed to send reset email";
+    return { sent: false, sender: smtpUser, error: msg };
+  }
 }

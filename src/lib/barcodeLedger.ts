@@ -128,6 +128,15 @@ export function getBarcodeStatus(code: string): BarcodeRecord | null {
   return ledger[code.trim().toUpperCase()] || null;
 }
 
+export function removeIssuedBarcode(code: string): boolean {
+  const key = code.trim().toUpperCase();
+  const ledger = readLedger();
+  if (!ledger[key]) return false;
+  delete ledger[key];
+  writeLedger(ledger);
+  return true;
+}
+
 export function getAllLedgerRecords(): Record<string, BarcodeRecord> {
   return readLedger();
 }

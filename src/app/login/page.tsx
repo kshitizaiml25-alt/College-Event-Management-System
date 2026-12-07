@@ -17,7 +17,13 @@ import {
   Info,
   KeyRound,
 } from "lucide-react";
-import { authenticateUserServer, canRegisterForEvents, type UserRole } from "@/lib/auth";
+import {
+  authenticateUserServer,
+  canRegisterForEvents,
+  confirmPasswordResetClient,
+  requestPasswordResetClient,
+  type UserRole,
+} from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 
 interface FormErrors {
@@ -41,6 +47,19 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ identifier: "", password: "", accessCode: "" });
   const [errors, setErrors] = useState<FormErrors>({});
+
+  // Forgot password inline modal/panel state
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetStep, setResetStep] = useState<"request" | "confirm">("request");
+  const [resetForm, setResetForm] = useState({
+    identifier: "",
+    code: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetError, setResetError] = useState("");
 
   const requiresSecretCode = role === "volunteer" || role === "admin";
 
@@ -117,6 +136,46 @@ export default function LoginPage() {
     setRole("student");
     setForm({ identifier, password: pass, accessCode: "" });
     setErrors({});
+  }
+
+  async function handleResetRequest(e: React.FormEvent) {
+    e.preventDefault();
+    setResetError("");
+    setResetMessage("");
+    if (!resetForm.identifier.trim()) {
+      setResetError("Enter your registered Email or USN.");
+      return;
+    }
+    setResetLoading(true);
+    const res = await requestPasswordResetClient(resetForm.identifier);
+    setResetLoading(false);
+    if (!res.success) {
+      setResetError(res.error || "Could not send reset code.");
+      showToast(res.error || "Reset failed", "error");
+      return;
+    }
+    setResetStep("confirm");
+    setResetMessage(res.message || "Verification code emailed!");
+    showToast(res.message || "Reset code sent to your Gmail!", "success");
+  }
+
+  async function handleResetConfirm(e: React.FormEvent) {
+    e.preventDefault();
+    setResetError("");
+    setResetMessage("");
+    setResetLoading(true);
+    const res = await confirmPasswordResetClient(resetForm);
+    setResetLoading(false);
+    if (!res.success) {
+      setResetError(res.error || "Unable to update password.");
+      showToast(res.error || "Reset failed", "error");
+      return;
+    }
+    showToast(res.message || "Password updated! Sign in with your new password.", "success");
+    setForm((prev) => ({ ...prev, identifier: resetForm.identifier, password: "" }));
+    setForgotMode(false);
+    setResetStep("request");
+    setResetForm({ identifier: "", code: "", newPassword: "", confirmPassword: "" });
   }
 
   const typedUpper = form.identifier.trim().toUpperCase();
@@ -218,6 +277,127 @@ export default function LoginPage() {
             </div>
           )}
 
+          {forgotMode ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  background: "rgba(79, 70, 229, 0.08)",
+                  border: "1px solid rgba(79, 70, 229, 0.25)",
+                  fontSize: "12.5px",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <strong style={{ color: "var(--primary)", display: "block", marginBottom: "2px" }}>
+                  Reset Password via Gmail Verification
+                </strong>
+                We will email a 6-digit verification code (valid 15 min) to your registered Gmail address.
+              </div>
+
+              {resetError && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "10px 14px",
+                    background: "rgba(239, 68, 68, 0.1)",
+                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                    borderRadius: "10px",
+                    color: "#ef4444",
+                    fontSize: "13px",
+                  }}
+                >
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>{resetError}</span>
+                </div>
+              )}
+
+              {resetMessage && (
+                <div
+                  style={{
+                    padding: "10px 14px",
+                    background: "rgba(22, 163, 74, 0.1)",
+                    border: "1px solid rgba(22, 163, 74, 0.3)",
+                    borderRadius: "10px",
+                    color: "#16a34a",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                  }}
+                >
+                  {resetMessage}
+                </div>
+              )}
+
+              {resetStep === "request" ? (
+                <form onSubmit={handleResetRequest} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div>
+                    <label style={labelStyle}>Registered Email or USN</label>
+                    <input
+                      className="input-field"
+                      placeholder="student@cmrit.ac.in or 1CR23CS042"
+                      value={resetForm.identifier}
+                      onChange={(e) => setResetForm((rf) => ({ ...rf, identifier: e.target.value }))}
+                    />
+                  </div>
+                  <button type="submit" className="primary-btn" disabled={resetLoading} style={{ width: "100%" }}>
+                    {resetLoading ? "Sending 6-Digit Code…" : "Send Reset Code to Gmail"}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleResetConfirm} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div>
+                    <label style={labelStyle}>6-Digit Code (from Gmail)</label>
+                    <input
+                      className="input-field mono"
+                      placeholder="123456"
+                      maxLength={6}
+                      value={resetForm.code}
+                      onChange={(e) => setResetForm((rf) => ({ ...rf, code: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>New Password (min 8 characters)</label>
+                    <input
+                      className="input-field"
+                      type="password"
+                      placeholder="Enter new password"
+                      value={resetForm.newPassword}
+                      onChange={(e) => setResetForm((rf) => ({ ...rf, newPassword: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Confirm New Password</label>
+                    <input
+                      className="input-field"
+                      type="password"
+                      placeholder="Re-enter new password"
+                      value={resetForm.confirmPassword}
+                      onChange={(e) => setResetForm((rf) => ({ ...rf, confirmPassword: e.target.value }))}
+                    />
+                  </div>
+                  <button type="submit" className="primary-btn" disabled={resetLoading} style={{ width: "100%" }}>
+                    {resetLoading ? "Updating Password…" : "Update Password"}
+                  </button>
+                </form>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode(false);
+                  setResetStep("request");
+                  setResetError("");
+                  setResetMessage("");
+                }}
+                className="outline-btn"
+                style={{ width: "100%", fontSize: "13px" }}
+              >
+                Back to Sign In
+              </button>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div>
               <label style={labelStyle}>
@@ -280,9 +460,26 @@ export default function LoginPage() {
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
                 <label style={{ ...labelStyle, marginBottom: 0 }}>Password</label>
-                <Link href="/faq" style={{ fontSize: "12px", color: "var(--primary)", fontWeight: 500 }}>
-                  Need help?
-                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode((v) => !v);
+                    setResetForm((rf) => ({ ...rf, identifier: form.identifier || rf.identifier }));
+                    setResetError("");
+                    setResetMessage("");
+                  }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    fontSize: "12px",
+                    color: "var(--primary)",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {forgotMode ? "Back to Sign In" : "Forgot password?"}
+                </button>
               </div>
               <div style={{ position: "relative" }}>
                 <input
@@ -390,6 +587,7 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+          )}
 
           {/* Student Demo Buttons Only (Volunteer/Admin are confidential code-protected) */}
           <div

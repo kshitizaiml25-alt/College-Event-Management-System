@@ -46,6 +46,7 @@ import {
   findRegistrationByExactBarcode,
   scanTicketOnce,
   syncRegistrationsFromServer,
+  removeRegistrationOnServer,
   type Registration,
 } from "@/lib/registrations";
 import {
@@ -117,6 +118,7 @@ export default function DashboardPage() {
     eventTitle?: string;
   } | null>(null);
   const [sendingPassId, setSendingPassId] = useState<string | null>(null);
+  const [removingRegId, setRemovingRegId] = useState<string | null>(null);
 
   function playScanTone(success: boolean) {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -554,6 +556,19 @@ export default function DashboardPage() {
     }
     showToast("Restored all default CMRIT CoE events.", "info");
     refreshData();
+  }
+
+  async function handleRemoveRegistration(r: Registration) {
+    setRemovingRegId(r.id);
+    const res = await removeRegistrationOnServer(r.id);
+    setRemovingRegId(null);
+    if (!res.success) {
+      showToast(res.error || "Could not remove registration.", "error");
+      return;
+    }
+    fetchRecentScans();
+    refreshData();
+    showToast(`Removed registration for ${r.name} and released seat.`, "warning");
   }
 
   function exportCsv() {
@@ -1379,16 +1394,38 @@ export default function DashboardPage() {
 
                     <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
                       {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleSendBarcodeEmail(r)}
-                          disabled={sendingPassId === r.id}
-                          className="outline-btn"
-                          style={{ padding: "7px 11px", fontSize: "12px" }}
-                          title="Send Single-Use QR Code email from kshitijaman1235@gmail.com"
-                        >
-                          <Mail size={13} /> {sendingPassId === r.id ? "Sending…" : "Email QR Pass"}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleSendBarcodeEmail(r)}
+                            disabled={sendingPassId === r.id}
+                            className="outline-btn"
+                            style={{ padding: "7px 11px", fontSize: "12px" }}
+                            title="Send Single-Use QR Code email from kshitijaman1235@gmail.com"
+                          >
+                            <Mail size={13} /> {sendingPassId === r.id ? "Sending…" : "Email QR Pass"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRegistration(r)}
+                            disabled={removingRegId === r.id}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "7px 10px",
+                              borderRadius: "9px",
+                              border: "1px solid rgba(239, 68, 68, 0.35)",
+                              background: "rgba(239, 68, 68, 0.1)",
+                              color: "#ef4444",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                            }}
+                            title="Cancel registration & release seat"
+                          >
+                            <Trash2 size={13} /> {removingRegId === r.id ? "Removing…" : "Remove"}
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"

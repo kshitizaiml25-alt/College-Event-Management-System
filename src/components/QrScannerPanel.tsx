@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { Camera, CameraOff, Upload, QrCode } from "lucide-react";
+import { Camera, CameraOff, Upload, QrCode, Smartphone, Info } from "lucide-react";
 
 interface QrScannerPanelProps {
   onScan: (decodedRaw: string) => void;
@@ -13,12 +13,14 @@ export default function QrScannerPanel({ onScan }: QrScannerPanelProps) {
   const [cameraError, setCameraError] = useState("");
   const [manualInput, setManualInput] = useState("");
   const [imageError, setImageError] = useState("");
+  const [insecureOrigin, setInsecureOrigin] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileCameraInputRef = useRef<HTMLInputElement | null>(null);
 
   function stopCamera() {
     if (timerRef.current !== null) {
@@ -33,14 +35,23 @@ export default function QrScannerPanel({ onScan }: QrScannerPanelProps) {
   }
 
   useEffect(() => {
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setInsecureOrigin(true);
+    }
     return () => stopCamera();
   }, []);
 
   async function startCamera() {
     setCameraError("");
     setImageError("");
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setCameraError(
+        "Live webcam stream requires HTTPS on mobile/LAN IPs. Tap 'Take QR Photo (Phone Camera)' right next to it, or start with `npm run dev:https`."
+      );
+      return;
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError("Camera API is unavailable in this browser. Use 'Scan QR Image' or paste QR Pass Code below.");
+      setCameraError("Camera API is unavailable in this browser. Use 'Take QR Photo' or upload a QR image below.");
       return;
     }
 
@@ -97,17 +108,21 @@ export default function QrScannerPanel({ onScan }: QrScannerPanelProps) {
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.max(img.width, img.height) > maxDim ? maxDim / Math.max(img.width, img.height) : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
         const canvas = document.createElement("canvas");
-        canvas.width = img.width;
-        canvas.height = img.height;
+        canvas.width = w;
+        canvas.height = h;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) {
           setImageError("Unable to read image canvas.");
           return;
         }
-        ctx.drawImage(img, 0, 0, img.width, img.height);
-        const imgData = ctx.getImageData(0, 0, img.width, img.height);
-        const decoded = jsQR(imgData.data, img.width, img.height, { inversionAttempts: "attemptBoth" });
+        ctx.drawImage(img, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const decoded = jsQR(imgData.data, w, h, { inversionAttempts: "attemptBoth" });
         if (decoded && decoded.data) {
           onScan(decoded.data);
         } else {
@@ -172,12 +187,31 @@ export default function QrScannerPanel({ onScan }: QrScannerPanelProps) {
 
         <button
           type="button"
+          onClick={() => mobileCameraInputRef.current?.click()}
+          className="outline-btn"
+          style={{ padding: "9px 15px", fontSize: "13px" }}
+          title="Works on phone cameras even over local HTTP Wi-Fi"
+        >
+          <Smartphone size={14} /> Take QR Photo (Phone Camera)
+        </button>
+
+        <button
+          type="button"
           onClick={() => fileInputRef.current?.click()}
           className="outline-btn"
           style={{ padding: "9px 15px", fontSize: "13px" }}
         >
           <Upload size={14} /> Scan QR Image File (.png / .jpg)
         </button>
+
+        <input
+          ref={mobileCameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleQrImageUpload}
+          style={{ display: "none" }}
+        />
 
         <input
           ref={fileInputRef}
@@ -187,6 +221,29 @@ export default function QrScannerPanel({ onScan }: QrScannerPanelProps) {
           style={{ display: "none" }}
         />
       </div>
+
+      {insecureOrigin && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "8px",
+            padding: "9px 12px",
+            marginBottom: "12px",
+            borderRadius: "10px",
+            background: "rgba(14, 165, 233, 0.1)",
+            border: "1px solid rgba(14, 165, 233, 0.3)",
+            color: "#0284c7",
+            fontSize: "12px",
+          }}
+        >
+          <Info size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
+          <span>
+            Viewing over non-HTTPS LAN URL: browsers block live video streams without HTTPS. Use{" "}
+            <strong>Take QR Photo (Phone Camera)</strong> above, or run <code>npm run dev:https</code> / HTTPS tunnel for live stream.
+          </span>
+        </div>
+      )}
 
       {/* Live Camera Viewfinder */}
       {cameraOn && (

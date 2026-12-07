@@ -15,8 +15,10 @@ interface ServerAccount {
 }
 
 const ACCOUNTS_FILE = "accounts.json";
+const PASSWORD_RESETS_FILE = "password-resets.json";
 export const SESSION_COOKIE_NAME = "campushub_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const RESET_OTP_TTL_MS = 1000 * 60 * 15; // 15 minutes
 
 function getSessionSecret(): string {
   return process.env.AUTH_SESSION_SECRET?.trim() || "campushub-cmrit-2026-hmac-secret-key";
@@ -315,4 +317,111 @@ export async function getSessionUserFromCookies(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   return verifySessionToken(token);
+}
+
+interface PasswordResetRecord {
+  email: string;
+  codeHash: string;
+  expiresAt: number;
+}
+
+function hashOtpCode(code: string): string {
+  return crypto.createHash("sha256").update(code.trim()).digest("hex");
+}
+
+function findAccountByIdentifier(accounts: ServerAccount[], identifier: string): ServerAccount | undefined {
+  const clean = identifier.trim().toLowerCase();
+  return accounts.find(
+    (acc) => acc.email.toLowerCase() === clean || (acc.usn && acc.usn.toLowerCase() === clean)
+  );
+}
+
+export function requestPasswordResetServer(identifier: string): {
+  success: boolean;
+  error?: string;
+  email?: string;
+  firstName?: string;
+  role?: UserRole;
+  code?: string;
+} {
+  const clean = identifier.trim().toLowerCase();
+  if (!clean) {
+    return { success: false, error: "Enter your registered email or USN first." };
+  }
+  if (clean === "kshitiz.aiml25@cmrit.ac.in") {
+    return { success: false, error: "Admin access for this account has been revoked." };
+  }
+
+  const accounts = getServerAccounts();
+  const account = findAccountByIdentifier(accounts, clean);
+  if (!account) {
+    return { success: false, error: "No account found matching that email or USN." };
+  }
+
+  const code = String(crypto.randomInt(100000, 999999));
+  const resets = readJsonStore<Record<string, PasswordResetRecord>>(PASSWORD_RESETS_FILE, {});
+  resets[account.email.toLowerCase()] = {
+    email: account.email,
+    codeHash: hashOtpCode(code),
+    expiresAt: Date.now() + RESET_OTP_TTL_MS,
+  };
+  writeJsonStore(PASSWORD_RESETS_FILE, resets);
+
+  return {
+    success: true,
+    email: account.email,
+    firstName: account.firstName,
+    role: account.role,
+    code,
+  };
+}
+
+export function confirmPasswordResetServer(params: {
+  identifier: string;
+  code: string;
+  newPassword: string;
+  confirmPassword: string;
+}): { success: boolean; error?: string } {
+  if (!params.newPassword || params.newPassword.length < 8) {
+    return { success: false, error: "New password must be at least 8 characters." };
+  }
+  if (params.newPassword !== params.confirmPassword) {
+    return { success: false, error: "Passwords do not match." };
+  }
+  if (!params.code.trim()) {
+    return { success: false, error: "Enter the 6-digit verification code from your email." };
+  }
+
+  const accounts = getServerAccounts();
+  const idx = accounts.findIndex((acc) => {
+    const clean = params.identifier.trim().toLowerCase();
+    return acc.email.toLowerCase() === clean || (acc.usn && acc.usn.toLowerCase() === clean);
+  });
+
+  if (idx === -1) {
+    return { success: false, error: "Account not found." };
+  }
+
+  const emailKey = accounts[idx].email.toLowerCase();
+  const resets = readJsonStore<Record<string, PasswordResetRecord>>(PASSWORD_RESETS_FILE, {});
+  const record = resets[emailKey];
+
+  if (!record || Date.now() > record.expiresAt) {
+    return { success: false, error: "Reset code expired or not requested. Request a new code." };
+  }
+
+  if (hashOtpCode(params.code) !== record.codeHash) {
+    return { success: false, error: "Invalid verification code. Please check your email and try again." };
+  }
+
+  accounts[idx] = {
+    ...accounts[idx],
+    passwordHash: hashPasswordServer(params.newPassword),
+  };
+  writeJsonStore(ACCOUNTS_FILE, accounts);
+
+  delete resets[emailKey];
+  writeJsonStore(PASSWORD_RESETS_FILE, resets);
+
+  return { success: true };
 }
