@@ -1,12 +1,35 @@
 import nodemailer from "nodemailer";
+import QRCode from "qrcode";
 
-export interface ConfirmationEmailPayload {
+const DEFAULT_ADMIN_EMAIL = "kshitijaman1235@gmail.com";
+
+export interface TicketEmailPayload {
   studentName: string;
+  studentUsn?: string;
   studentEmail: string;
-  eventName: string;
+  department?: string;
+  eventTitle: string;
   eventDate?: string;
-  eventTime?: string;
   eventVenue?: string;
+  eventCategory?: string;
+  confirmationId: string;
+  college?: string;
+  year?: string;
+  feeAmount?: number;
+  paymentMethod?: string;
+  transactionId?: string;
+  whatsappUrl?: string;
+}
+
+export function getMailerConfigStatus() {
+  const senderEmail = process.env.SMTP_USER || DEFAULT_ADMIN_EMAIL;
+  const pass = process.env.SMTP_PASS?.trim() || "";
+  const liveEmailEnabled = Boolean(pass && !pass.includes("xxxx") && !pass.includes("your16char"));
+  return {
+    senderEmail,
+    bccEmail: process.env.ADMIN_BCC_EMAIL || DEFAULT_ADMIN_EMAIL,
+    liveEmailEnabled,
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -19,73 +42,226 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * Sends a registration confirmation email using Gmail SMTP + App Password from .env.
- * Never throws so an email failure will not break registration persistence.
+ * Generates the single-use QR pass image and emails it via Gmail SMTP (or Resend fallback).
+ * Never throws so registration persistence is never blocked by mail errors.
  */
-export async function sendRegistrationConfirmationEmail(
-  payload: ConfirmationEmailPayload
-): Promise<{ sent: boolean; error?: string }> {
-  const adminEmail = process.env.SMTP_USER || "kshitijaman1235@gmail.com";
-  const appPassword = process.env.SMTP_PASS?.trim();
-  const bccEmail = process.env.ADMIN_BCC_EMAIL || "kshitijaman1235@gmail.com";
+export async function sendQrTicketEmail(payload: TicketEmailPayload): Promise<{
+  emailSent: boolean;
+  simulated?: boolean;
+  sender: string;
+  qrDataUrl: string;
+  error?: string;
+}> {
+  const passCode = String(payload.confirmationId).trim().toUpperCase();
+  const qrPayload = JSON.stringify({
+    org: "CMRIT-CAMPUSHUB",
+    code: passCode,
+    usn: payload.studentUsn || "N/A",
+    name: payload.studentName,
+    event: payload.eventTitle,
+    singleUse: true,
+    feeINR: Number(payload.feeAmount) || 0,
+    txn: payload.transactionId || "FREE",
+  });
 
-  if (!adminEmail || !appPassword) {
-    console.error("[Mailer] Missing SMTP_USER or SMTP_PASS in environment variables.");
-    return { sent: false, error: "SMTP credentials not configured" };
+  const qrBuffer = await QRCode.toBuffer(qrPayload, {
+    width: 240,
+    margin: 2,
+    color: { dark: "#0f172a", light: "#ffffff" },
+    errorCorrectionLevel: "M",
+  });
+
+  const qrDataUrl = `data:image/png;base64,${qrBuffer.toString("base64")}`;
+  const { senderEmail: smtpUser, bccEmail, liveEmailEnabled } = getMailerConfigStatus();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+
+  const safeName = escapeHtml(payload.studentName || "Student");
+  const safeUsn = escapeHtml(payload.studentUsn || "CMRIT");
+  const safeDept = escapeHtml(payload.department || "CMRIT");
+  const safeEvent = escapeHtml(payload.eventTitle);
+  const safeDate = escapeHtml(payload.eventDate || "TBA");
+  const safeVenue = escapeHtml(payload.eventVenue || "CMRIT Campus");
+  const safeCat = escapeHtml(payload.eventCategory || "Event");
+  const safeYear = escapeHtml(payload.year || "Participant");
+  const safeCollege = escapeHtml(payload.college || "CMRIT");
+  const safeMethod = escapeHtml(payload.paymentMethod || "UPI");
+  const safeTxn = escapeHtml(payload.transactionId || "N/A");
+
+  const feeDisplay =
+    Number(payload.feeAmount) > 0
+      ? `₹${Number(payload.feeAmount)} Paid (${safeMethod}) · Ref: ${safeTxn}`
+      : "₹0 · Free Entry";
+
+  const subject = `Single-Use Event Pass & QR Code – ${payload.eventTitle} | CampusHub CMRIT`;
+
+  const buildEmailHtml = (useCid: boolean) => `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>${escapeHtml(subject)}</title>
+    </head>
+    <body style="margin: 0; padding: 24px 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a;">
+      <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
+        <tr>
+          <td align="center">
+            <table role="presentation" style="max-width: 600px; width: 100%; margin: 0 auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 20px rgba(0,0,0,0.06);" border="0" cellspacing="0" cellpadding="0">
+              <tr>
+                <td style="padding: 30px 32px; background: linear-gradient(135deg, #4f46e5 0%, #0284c7 100%); text-align: center; color: #ffffff;">
+                  <span style="display: inline-block; padding: 4px 12px; background: rgba(255,255,255,0.22); border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">
+                    SINGLE-USE QR CODE ENTRY PASS
+                  </span>
+                  <h1 style="margin: 0; font-size: 24px; font-weight: 800; line-height: 1.25;">
+                    Registration Confirmed!
+                  </h1>
+                  <p style="margin: 8px 0 0; font-size: 14px; color: rgba(255,255,255,0.94);">
+                    Official QR entry pass for <strong>${safeEvent}</strong>
+                  </p>
+                </td>
+              </tr>
+
+              <tr>
+                <td style="padding: 24px 28px 12px; text-align: center;">
+                  <div style="background-color: #f8fafc; border: 1px dashed #6366f1; border-radius: 14px; padding: 20px 16px;">
+                    <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #dc2626; font-weight: 800; display: block; margin-bottom: 6px;">
+                      ⚠ VALID FOR ONE SCAN ONLY (SINGLE-USE QR CODE)
+                    </span>
+                    <span style="font-family: 'Courier New', Courier, monospace; font-size: 20px; font-weight: 800; color: #1e1b4b; letter-spacing: 0.06em; display: block; margin-bottom: 14px;">
+                      ${escapeHtml(passCode)}
+                    </span>
+
+                    <div>
+                      <img src="${useCid ? "cid:ticket-qrcode" : qrDataUrl}" alt="Single-Use Event QR Code ${escapeHtml(passCode)}" width="190" height="190" style="display: inline-block; border: 1px solid #cbd5e1; border-radius: 12px; padding: 8px; background: #ffffff;" />
+                    </div>
+
+                    <span style="font-size: 11.5px; color: #475569; display: block; margin-top: 12px; line-height: 1.45;">
+                      Show this QR Code at the CMRIT venue gate. Once scanned by Admin/Volunteer, it is <strong>permanently locked</strong> and cannot be scanned a second time.
+                    </span>
+                  </div>
+                </td>
+              </tr>
+
+              <tr>
+                <td style="padding: 16px 32px;">
+                  <p style="font-size: 14px; line-height: 1.6; margin: 0 0 16px; color: #334155;">
+                    Hello <strong>${safeName}</strong> (${safeUsn}), your verified event entry details are below:
+                  </p>
+
+                  <table role="presentation" width="100%" style="border-collapse: collapse; border: 1px solid #e2e8f0; border-radius: 8px;" border="0" cellspacing="0" cellpadding="0">
+                    <tr style="background-color: #f8fafc;">
+                      <td style="padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; font-size: 13px; width: 38%;">Event</td>
+                      <td style="padding: 10px 14px; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-size: 13px; font-weight: 700;">${safeEvent}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; font-size: 13px;">USN</td>
+                      <td style="padding: 10px 14px; color: #4f46e5; border-bottom: 1px solid #e2e8f0; font-size: 13px; font-weight: 700; font-family: monospace;">${safeUsn}</td>
+                    </tr>
+                    <tr style="background-color: #f8fafc;">
+                      <td style="padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; font-size: 13px;">Department</td>
+                      <td style="padding: 10px 14px; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-size: 13px;">${safeDept}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; font-size: 13px;">Date &amp; Venue</td>
+                      <td style="padding: 10px 14px; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-size: 13px;">${safeDate} · ${safeVenue}</td>
+                    </tr>
+                    <tr style="background-color: #f8fafc;">
+                      <td style="padding: 10px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; font-size: 13px;">Category / Track</td>
+                      <td style="padding: 10px 14px; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-size: 13px;">${safeCat} · ${safeYear}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding: 10px 14px; font-weight: 600; color: #475569; font-size: 13px;">Payment (INR)</td>
+                      <td style="padding: 10px 14px; color: #16a34a; font-size: 13px; font-weight: 700;">${feeDisplay}</td>
+                    </tr>
+                  </table>
+                  ${
+                    payload.whatsappUrl
+                      ? `<div style="margin-top: 18px; text-align: center;">
+                          <a href="${escapeHtml(payload.whatsappUrl)}" style="display: inline-block; background-color: #16a34a; color: #ffffff; padding: 11px 22px; border-radius: 10px; font-size: 13px; font-weight: 700; text-decoration: none;">
+                            Join Official Event WhatsApp Group →
+                          </a>
+                        </div>`
+                      : ""
+                  }
+                </td>
+              </tr>
+
+              <tr>
+                <td style="padding: 20px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center; font-size: 12px; color: #64748b;">
+                  <p style="margin: 0 0 4px;">CMR Institute of Technology · #132, AECS Layout, Bengaluru – 37</p>
+                  <p style="margin: 0;">Dispatched from Admin (<strong>${escapeHtml(smtpUser)}</strong>) · <strong>CampusHub × CMRIT</strong> (${safeCollege})</p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+
+  if (smtpUser && smtpPass && liveEmailEnabled) {
+    try {
+      const transporter = nodemailer.createTransport({
+        service: process.env.SMTP_SERVICE || "gmail",
+        host: process.env.SMTP_HOST || "smtp.gmail.com",
+        port: Number(process.env.SMTP_PORT) || 465,
+        secure: true,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+      });
+
+      await transporter.sendMail({
+        from: `"CampusHub CMRIT Admin" <${smtpUser}>`,
+        to: payload.studentEmail,
+        replyTo: smtpUser,
+        ...(bccEmail && bccEmail.toLowerCase() !== payload.studentEmail.toLowerCase()
+          ? { bcc: bccEmail }
+          : {}),
+        subject,
+        html: buildEmailHtml(true),
+        attachments: [
+          {
+            filename: `${passCode}-qrcode.png`,
+            content: qrBuffer,
+            cid: "ticket-qrcode",
+          },
+        ],
+      });
+
+      return { emailSent: true, sender: smtpUser, qrDataUrl };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unknown SMTP error";
+      console.error("[Mailer Error] Failed sending Gmail SMTP pass:", message);
+      return { emailSent: false, sender: smtpUser, qrDataUrl, error: message };
+    }
   }
 
-  try {
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      host: process.env.SMTP_HOST || "smtp.gmail.com",
-      port: Number(process.env.SMTP_PORT) || 465,
-      secure: true,
-      auth: {
-        user: adminEmail,
-        pass: appPassword,
-      },
-    });
-
-    const safeName = escapeHtml(payload.studentName);
-    const safeEvent = escapeHtml(payload.eventName);
-    const safeDate = payload.eventDate ? escapeHtml(payload.eventDate) : "";
-    const safeTime = payload.eventTime ? escapeHtml(payload.eventTime) : "";
-    const safeVenue = payload.eventVenue ? escapeHtml(payload.eventVenue) : "";
-
-    const subject = `Registration Confirmed: ${payload.eventName}`;
-
-    const html = `
-      <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
-        <h2 style="margin-top: 0; color: #4f46e5;">Registration Confirmed</h2>
-        <p>Hello <strong>${safeName}</strong>,</p>
-        <p>You have successfully registered for <strong>${safeEvent}</strong>.</p>
-        ${
-          safeDate || safeTime || safeVenue
-            ? `<div style="background: #f8fafc; padding: 14px 16px; border-radius: 8px; margin: 16px 0; font-size: 14px;">
-                ${safeDate ? `<p style="margin: 4px 0;"><strong>Date:</strong> ${safeDate}</p>` : ""}
-                ${safeTime ? `<p style="margin: 4px 0;"><strong>Time:</strong> ${safeTime}</p>` : ""}
-                ${safeVenue ? `<p style="margin: 4px 0;"><strong>Venue:</strong> ${safeVenue}</p>` : ""}
-              </div>`
-            : ""
-        }
-        <p style="font-size: 13px; color: #64748b; margin-bottom: 0;">
-          We look forward to seeing you at the event.
-        </p>
-      </div>
-    `;
-
-    await transporter.sendMail({
-      from: `"CampusHub Events" <${adminEmail}>`,
-      to: payload.studentEmail,
-      ...(bccEmail ? { bcc: bccEmail } : {}),
-      subject,
-      html,
-    });
-
-    return { sent: true };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown email error";
-    console.error("[Mailer Error] Failed to send confirmation email:", message);
-    return { sent: false, error: message };
+  const resendKey = process.env.RESEND_API_KEY;
+  if (resendKey && !resendKey.includes("xxxx")) {
+    try {
+      const resendRes = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: process.env.EMAIL_FROM || "onboarding@resend.dev",
+          to: [payload.studentEmail],
+          subject,
+          html: buildEmailHtml(false),
+        }),
+      });
+      if (resendRes.ok) {
+        return { emailSent: true, sender: smtpUser, qrDataUrl };
+      }
+    } catch {
+      // fall through to simulated result
+    }
   }
+
+  return { emailSent: false, simulated: true, sender: smtpUser, qrDataUrl };
 }

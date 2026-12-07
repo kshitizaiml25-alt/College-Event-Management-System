@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import EventCard from "@/components/EventCard";
-import { getAllEvents } from "@/lib/eventsStore";
+import { getAllEvents, syncEventsFromServer } from "@/lib/eventsStore";
 import { events as defaultEvents, type Event } from "@/data/events";
 
 export default function HomeFeaturedEvents() {
@@ -11,6 +11,7 @@ export default function HomeFeaturedEvents() {
   useEffect(() => {
     const sync = () => setFeatured(getAllEvents().slice(0, 6));
     sync();
+    syncEventsFromServer().catch(() => {});
     window.addEventListener("campushub:events", sync);
     return () => window.removeEventListener("campushub:events", sync);
   }, []);

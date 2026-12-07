@@ -21,9 +21,22 @@ import {
   Globe,
 } from "lucide-react";
 import { isOpenToExternalColleges, OFFICIAL_WHATSAPP_GROUP_URL, type Event } from "@/data/events";
-import { getEventById } from "@/lib/eventsStore";
-import { addRegistration, isAlreadyRegistered, type Registration } from "@/lib/registrations";
-import { getUser, logoutUser, canRegisterForEvents, isCmritUsn, isSmvitUsn, type AuthUser } from "@/lib/auth";
+import { getEventById, syncEventsFromServer } from "@/lib/eventsStore";
+import {
+  createRegistrationOnServer,
+  isAlreadyRegistered,
+  syncRegistrationsFromServer,
+  type Registration,
+} from "@/lib/registrations";
+import {
+  getUser,
+  logoutUser,
+  syncSessionFromServer,
+  canRegisterForEvents,
+  isCmritUsn,
+  isSmvitUsn,
+  type AuthUser,
+} from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 import QrPass from "@/components/QrPass";
 
@@ -146,6 +159,9 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
       setHydrated(true);
     }
     loadAuthAndEvent();
+    syncEventsFromServer().catch(() => {});
+    syncSessionFromServer().catch(() => {});
+    syncRegistrationsFromServer().catch(() => {});
     window.addEventListener("campushub:auth", loadAuthAndEvent);
     window.addEventListener("campushub:events", loadAuthAndEvent);
     return () => {
@@ -275,11 +291,12 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
     finalizeRegistration(paymentMethod, autoTxn);
   }
 
-  function finalizeRegistration(
+  async function finalizeRegistration(
     method: "Free Entry" | "UPI" | "Card / NetBanking",
     txnId: string
   ) {
-    const reg = addRegistration({
+    setLoading(true);
+    const result = await createRegistrationOnServer({
       eventId: event.id,
       eventTitle: event.title,
       eventDate: event.date,
@@ -304,6 +321,13 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
           : OFFICIAL_WHATSAPP_GROUP_URL,
     });
 
+    if (!result.success || !result.registration) {
+      setLoading(false);
+      showToast(result.error || "Could not complete registration.", "error");
+      return;
+    }
+
+    const reg = result.registration;
     // Show confirmation, QR Pass & WhatsApp link IMMEDIATELY
     setCompletedReg(reg);
     setLoading(false);
@@ -347,6 +371,47 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
   }
 
   const eligibility = canRegisterForEvents(currentUser, event);
+  const isEventFull = event.registered >= event.seats;
+
+  if (hydrated && isEventFull && step !== "confirmed") {
+    return (
+      <div style={{ maxWidth: "660px", margin: "0 auto", padding: "24px 12px 60px" }}>
+        <Link
+          href={`/events/${event.id}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            color: "var(--text-muted)",
+            fontSize: "14px",
+            marginBottom: "18px",
+          }}
+        >
+          <ArrowLeft size={16} /> Back to Event Details
+        </Link>
+
+        <div
+          className="glass-card"
+          style={{
+            padding: "36px 28px",
+            borderTop: "6px solid #f59e0b",
+            textAlign: "center",
+          }}
+        >
+          <Lock size={34} style={{ color: "#d97706", margin: "0 auto 14px" }} />
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "10px" }}>
+            Registration Full ({event.seats} / {event.seats} Seats Taken)
+          </h1>
+          <p className="muted" style={{ fontSize: "14.5px", lineHeight: 1.7, marginBottom: "22px" }}>
+            All seats for <strong>{event.title}</strong> have been filled. Explore other upcoming CMRIT events below.
+          </p>
+          <Link href="/events" className="primary-btn">
+            Explore Open Events <ArrowRight size={15} />
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   // Block registration UI if logged-in student does NOT have a CMRIT "CR" USN (e.g. SMVIT "MV")
   if (hydrated && !eligibility.allowed) {

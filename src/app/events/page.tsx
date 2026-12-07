@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import EventCard from "@/components/EventCard";
 import MiniDatePicker from "@/components/MiniDatePicker";
-import { getAllEvents } from "@/lib/eventsStore";
+import { getAllEvents, syncEventsFromServer } from "@/lib/eventsStore";
 import { events as defaultEvents, type Event } from "@/data/events";
 import { Search, CalendarDays } from "lucide-react";
 
@@ -18,6 +18,7 @@ export default function EventsPage() {
 
   useEffect(() => {
     setAllEvents(getAllEvents());
+    syncEventsFromServer().then((list) => setAllEvents(list));
     const sync = () => setAllEvents(getAllEvents());
     window.addEventListener("campushub:events", sync);
     return () => window.removeEventListener("campushub:events", sync);

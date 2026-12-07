@@ -17,7 +17,7 @@ import {
   Info,
   KeyRound,
 } from "lucide-react";
-import { authenticateUser, canRegisterForEvents, type UserRole } from "@/lib/auth";
+import { authenticateUserServer, canRegisterForEvents, type UserRole } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 
 interface FormErrors {
@@ -72,7 +72,7 @@ export default function LoginPage() {
     setErrors({});
     setLoading(true);
 
-    const result = authenticateUser(form.identifier, form.password, role, form.accessCode);
+    const result = await authenticateUserServer(form.identifier, form.password, role, form.accessCode);
 
     if (!result.success) {
       setLoading(false);

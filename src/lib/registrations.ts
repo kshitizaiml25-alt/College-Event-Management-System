@@ -1,36 +1,11 @@
 // ─────────────────────────────────────────────────────────────
-//  Registration & Single-Use Barcode Check-in Store
+//  Registration & Single-Use QR Check-in Client Store + Server Sync
 // ─────────────────────────────────────────────────────────────
 
-export interface Registration {
-  id: string;
-  registrationCode: string;
-  confirmationId: string;
-  eventId: string;
-  eventTitle: string;
-  eventDate: string;
-  eventVenue: string;
-  eventCategory: string;
-  name: string;
-  usn: string;
-  email: string;
-  phone: string;
-  department: string;
-  semester: string;
-  college: string;
-  year: string;
-  eventSpecificAnswer?: string;
-  feeAmount: number;
-  paymentStatus: "free" | "paid";
-  paymentMethod: "Free Entry" | "UPI" | "Card / NetBanking";
-  transactionId: string;
-  checkedIn: boolean;
-  scanCount?: number;
-  checkedInAt?: string;
-  checkedInBy?: string;
-  whatsappUrl?: string;
-  registeredAt: string;
-}
+import type { Registration } from "@/types/campus";
+import { syncEventsFromServer } from "@/lib/eventsStore";
+
+export type { Registration };
 
 const KEY = "campushub_registrations";
 
@@ -38,6 +13,18 @@ function buildRegistrationCode(eventId: string): string {
   const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
   const tail = Date.now().toString(36).toUpperCase().slice(-4);
   return `CMRIT26-E${eventId}-${rand}${tail}`;
+}
+
+function saveRegistrationsCache(list: Registration[], notify = true): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+  } catch {
+    // Ignore cache write errors; server JSON remains authoritative
+  }
+  if (notify) {
+    window.dispatchEvent(new Event("campushub:registrations"));
+  }
 }
 
 export function getRegistrations(): Registration[] {
@@ -48,6 +35,49 @@ export function getRegistrations(): Registration[] {
   } catch {
     return [];
   }
+}
+
+/** Sync live registrations & gate QR check-ins from /api/registrations */
+export async function syncRegistrationsFromServer(): Promise<Registration[]> {
+  if (typeof window === "undefined") return [];
+  try {
+    const res = await fetch("/api/registrations", { cache: "no-store" });
+    if (!res.ok) return getRegistrations();
+    const data = await res.json();
+    if (Array.isArray(data.registrations)) {
+      saveRegistrationsCache(data.registrations, true);
+      return data.registrations as Registration[];
+    }
+  } catch {
+    // Fallback to local cache offline
+  }
+  return getRegistrations();
+}
+
+/** Create registration on server (enforces seat cap, cross-device dedup, & QR ledger registration) */
+export async function createRegistrationOnServer(
+  reg: Omit<Registration, "id" | "registeredAt" | "confirmationId" | "registrationCode" | "checkedIn">
+): Promise<{ success: boolean; error?: string; registration?: Registration }> {
+  const res = await fetch("/api/registrations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(reg),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success || !data.registration) {
+    return {
+      success: false,
+      error: data.error || "Unable to save registration.",
+    };
+  }
+
+  const created = data.registration as Registration;
+  const current = getRegistrations();
+  if (!current.some((r) => r.registrationCode === created.registrationCode)) {
+    saveRegistrationsCache([...current, created], true);
+  }
+  syncEventsFromServer().catch(() => {});
+  return { success: true, registration: created };
 }
 
 export function addRegistration(
@@ -65,8 +95,7 @@ export function addRegistration(
     registeredAt: new Date().toISOString(),
   };
   all.push(newReg);
-  localStorage.setItem(KEY, JSON.stringify(all));
-  window.dispatchEvent(new Event("campushub:registrations"));
+  saveRegistrationsCache(all, true);
   return newReg;
 }
 
@@ -108,7 +137,7 @@ export function findRegistrationByExactBarcode(code: string): Registration | nul
 }
 
 /**
- * STRICT ONE-TIME BARCODE SCANNER:
+ * STRICT ONE-TIME QR SCANNER FALLBACK:
  * Consumes ticket on 1st scan only. Rejects duplicate scans permanently.
  */
 export function scanTicketOnce(
@@ -134,7 +163,7 @@ export function scanTicketOnce(
       valid: false,
       alreadyScanned: false,
       registration: null,
-      message: `No registration found for barcode "${regIdOrCode}".`,
+      message: `No registration found for QR Code "${regIdOrCode}".`,
     };
   }
 
@@ -158,8 +187,7 @@ export function scanTicketOnce(
     checkedInBy: scannerEmail,
   };
   all[idx] = updated;
-  localStorage.setItem(KEY, JSON.stringify(all));
-  window.dispatchEvent(new Event("campushub:registrations"));
+  saveRegistrationsCache(all, true);
 
   return {
     valid: true,

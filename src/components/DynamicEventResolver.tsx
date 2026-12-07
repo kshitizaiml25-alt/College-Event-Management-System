@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getAllEvents } from "@/lib/eventsStore";
+import { getAllEvents, syncEventsFromServer } from "@/lib/eventsStore";
 import type { Event } from "@/data/events";
 import EventRegistrationForm from "@/components/EventRegistrationForm";
 import RegisterButton from "@/components/RegisterButton";
@@ -19,9 +19,21 @@ export default function DynamicEventResolver({
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    const found = getAllEvents().find((e) => e.id === eventId) || null;
-    setEvent(found);
-    setChecked(true);
+    let active = true;
+    const localFound = getAllEvents().find((e) => e.id === eventId) || null;
+    if (localFound) {
+      setEvent(localFound);
+      setChecked(true);
+    }
+    syncEventsFromServer().then((serverList) => {
+      if (!active) return;
+      const found = serverList.find((e) => e.id === eventId) || null;
+      setEvent(found);
+      setChecked(true);
+    });
+    return () => {
+      active = false;
+    };
   }, [eventId]);
 
   if (!checked) {

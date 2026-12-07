@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Ticket, ArrowRight, Lock } from "lucide-react";
 import type { Event } from "@/data/events";
 import { getUser, canRegisterForEvents } from "@/lib/auth";
+import { getEventById, syncEventsFromServer } from "@/lib/eventsStore";
 
 interface Props {
   event: Pick<
@@ -13,15 +14,25 @@ interface Props {
   >;
 }
 
-export default function RegisterButton({ event }: Props) {
+export default function RegisterButton({ event: initialEvent }: Props) {
+  const [event, setEvent] = useState(initialEvent);
   const [eligibility, setEligibility] = useState<{ allowed: boolean; reason?: string }>({ allowed: true });
 
   useEffect(() => {
-    const sync = () => setEligibility(canRegisterForEvents(getUser(), event));
+    const sync = () => {
+      const latest = getEventById(initialEvent.id) || initialEvent;
+      setEvent(latest);
+      setEligibility(canRegisterForEvents(getUser(), latest));
+    };
     sync();
+    syncEventsFromServer().catch(() => {});
     window.addEventListener("campushub:auth", sync);
-    return () => window.removeEventListener("campushub:auth", sync);
-  }, [event]);
+    window.addEventListener("campushub:events", sync);
+    return () => {
+      window.removeEventListener("campushub:auth", sync);
+      window.removeEventListener("campushub:events", sync);
+    };
+  }, [initialEvent]);
 
   const isFull = event.registered >= event.seats;
 

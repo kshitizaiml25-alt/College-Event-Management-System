@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Calendar, MapPin, Tag, Users, Ticket, ExternalLink, IndianRupee, Lock, Globe } from "lucide-react";
 import { isOpenToExternalColleges, type Event } from "@/data/events";
 import { getUser, canRegisterForEvents } from "@/lib/auth";
+import { getEventById } from "@/lib/eventsStore";
 
 const categoryStyles: Record<string, { bg: string; color: string; border: string }> = {
   Technical: { bg: "rgba(79, 70, 229, 0.12)", color: "#4f46e5", border: "rgba(79, 70, 229, 0.28)" },
@@ -35,18 +36,29 @@ function getSeatLabel(seats: number, registered: number): string {
   return `${remaining} seats left`;
 }
 
-export default function EventCard({ event }: { event: Event }) {
+export default function EventCard({ event: initialEvent }: { event: Event }) {
+  const [event, setEvent] = useState<Event>(initialEvent);
   const [eligible, setEligible] = useState(true);
   const openAll = isOpenToExternalColleges(event);
 
   useEffect(() => {
+    setEvent(initialEvent);
+  }, [initialEvent]);
+
+  useEffect(() => {
     const sync = () => {
-      setEligible(canRegisterForEvents(getUser(), event).allowed);
+      const latest = getEventById(initialEvent.id) || initialEvent;
+      setEvent(latest);
+      setEligible(canRegisterForEvents(getUser(), latest).allowed);
     };
     sync();
     window.addEventListener("campushub:auth", sync);
-    return () => window.removeEventListener("campushub:auth", sync);
-  }, [event]);
+    window.addEventListener("campushub:events", sync);
+    return () => {
+      window.removeEventListener("campushub:auth", sync);
+      window.removeEventListener("campushub:events", sync);
+    };
+  }, [initialEvent]);
 
   const badgeConfig = categoryStyles[event.category] ?? defaultBadge;
   const seatsClass = getSeatsClass(event.seats, event.registered);

@@ -20,7 +20,7 @@ import {
   Info,
   KeyRound,
 } from "lucide-react";
-import { registerAccount, isCmritUsn, isSmvitUsn, type UserRole } from "@/lib/auth";
+import { registerAccountServer, isCmritUsn, isSmvitUsn, type UserRole } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 
 interface FormData {
@@ -132,7 +132,7 @@ export default function SignupPage() {
     setErrors({});
     setLoading(true);
 
-    const result = registerAccount({
+    const result = await registerAccountServer({
       firstName: form.firstName,
       lastName: form.lastName,
       email: form.email,

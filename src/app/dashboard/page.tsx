@@ -26,26 +26,42 @@ import {
   Mail,
   Lock,
   AlertTriangle,
+  Image as ImageIcon,
+  Upload,
+  RefreshCw,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
-import { getUser, logoutUser, getRoleLabel, canRegisterForEvents, type AuthUser } from "@/lib/auth";
+import {
+  getUser,
+  logoutUserServer,
+  syncSessionFromServer,
+  getRoleLabel,
+  canRegisterForEvents,
+  type AuthUser,
+} from "@/lib/auth";
 import {
   getRegistrations,
   findRegistrationsByQuery,
   findRegistrationByExactBarcode,
   scanTicketOnce,
+  syncRegistrationsFromServer,
   type Registration,
 } from "@/lib/registrations";
 import {
   getAllEvents,
-  addCustomEvent,
-  updateEvent,
-  removeEvent,
-  resetDefaultEvents,
+  syncEventsFromServer,
+  createEventOnServer,
+  updateEventOnServer,
+  removeEventOnServer,
+  resetEventsOnServer,
+  getDefaultEventImage,
 } from "@/lib/eventsStore";
 import { isOpenToExternalColleges, OFFICIAL_WHATSAPP_GROUP_URL, type Event } from "@/data/events";
 import { useToast } from "@/context/ToastContext";
 import QrPass from "@/components/QrPass";
 import MiniDatePicker from "@/components/MiniDatePicker";
+import QrScannerPanel from "@/components/QrScannerPanel";
 
 const EMPTY_EVENT_FORM = {
   title: "",
@@ -58,6 +74,7 @@ const EMPTY_EVENT_FORM = {
   coeRef: "CoE Odd Sem · Custom",
   seats: "150",
   fee: "0",
+  image: "",
   description: "",
   formUrl: "https://forms.gle/PYgY2chrFMb9uGPZ8",
   whatsappUrl: OFFICIAL_WHATSAPP_GROUP_URL,
@@ -76,13 +93,21 @@ export default function DashboardPage() {
   const [activePass, setActivePass] = useState<Registration | null>(null);
   const [verifyQuery, setVerifyQuery] = useState("");
   const [eventFilter, setEventFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Verified" | "Pending">("All");
+  const [deptFilter, setDeptFilter] = useState("All");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [syncing, setSyncing] = useState(false);
 
   // Admin Create / Edit Event form
   const [showEventForm, setShowEventForm] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [mailerStatus, setMailerStatus] = useState<{ senderEmail: string; liveEmailEnabled: boolean } | null>(null);
-  const [barcodeInput, setBarcodeInput] = useState("");
+  const [recentScans, setRecentScans] = useState<
+    { code: string; studentName?: string; usn?: string; eventTitle?: string; scannedAt?: string }[]
+  >([]);
+  const [ledgerStats, setLedgerStats] = useState<{ totalIssued: number; totalScanned: number } | null>(null);
   const [scanResult, setScanResult] = useState<{
     valid: boolean;
     alreadyScanned: boolean;
@@ -93,39 +118,103 @@ export default function DashboardPage() {
   } | null>(null);
   const [sendingPassId, setSendingPassId] = useState<string | null>(null);
 
+  function playScanTone(success: boolean) {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = success ? [880, 1320] : [250, 185];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = success ? "sine" : "triangle";
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + idx * 0.11;
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.1);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.11);
+      });
+    } catch {
+      // Ignore Web Audio blocks when autoplay policy forbids it
+    }
+  }
+
+  function fetchRecentScans() {
+    fetch("/api/verify-ticket", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.scans)) {
+          setRecentScans(d.scans);
+          if (d.stats) setLedgerStats(d.stats);
+        }
+      })
+      .catch(() => {});
+  }
+
   function refreshData() {
     setRegistrations(getRegistrations());
     setAllEvents(getAllEvents());
   }
 
-  useEffect(() => {
-    const u = getUser();
-    if (!u) {
-      router.push("/login");
-      return;
-    }
-    setUser(u);
+  async function handleManualSync() {
+    setSyncing(true);
+    await Promise.all([syncEventsFromServer(), syncRegistrationsFromServer()]);
+    fetchRecentScans();
     refreshData();
-    setLoading(false);
+    setSyncing(false);
+    showToast("Synced latest events, registrations & gate scans.", "info");
+  }
 
-    if (u.role === "admin") {
-      fetch("/api/send-ticket")
-        .then((res) => res.json())
-        .then((d) => setMailerStatus({ senderEmail: d.senderEmail, liveEmailEnabled: Boolean(d.liveEmailEnabled) }))
-        .catch(() => {});
+  useEffect(() => {
+    let active = true;
+    const cached = getUser();
+    if (cached) {
+      setUser(cached);
+      refreshData();
+      setLoading(false);
     }
+
+    syncSessionFromServer().then((serverUser) => {
+      if (!active) return;
+      if (!serverUser) {
+        router.push("/login");
+        return;
+      }
+      setUser(serverUser);
+      setLoading(false);
+      syncEventsFromServer().catch(() => {});
+      syncRegistrationsFromServer().catch(() => {});
+      if (serverUser.role === "admin") {
+        fetch("/api/send-ticket")
+          .then((res) => res.json())
+          .then((d) =>
+            setMailerStatus({ senderEmail: d.senderEmail, liveEmailEnabled: Boolean(d.liveEmailEnabled) })
+          )
+          .catch(() => {});
+      }
+      if (serverUser.role === "admin" || serverUser.role === "volunteer") {
+        fetchRecentScans();
+      }
+    });
 
     const onSync = () => refreshData();
     window.addEventListener("campushub:registrations", onSync);
     window.addEventListener("campushub:events", onSync);
     return () => {
+      active = false;
       window.removeEventListener("campushub:registrations", onSync);
       window.removeEventListener("campushub:events", onSync);
     };
   }, [router]);
 
-  function handleLogout() {
-    logoutUser();
+  async function handleLogout() {
+    await logoutUserServer();
     router.push("/");
   }
 
@@ -139,11 +228,29 @@ export default function DashboardPage() {
     return matched.length > 0 ? matched : registrations;
   }, [registrations, user]);
 
+  const departmentOptions = useMemo(() => {
+    const depts = new Set<string>();
+    registrations.forEach((r) => {
+      if (r.department && r.department.trim()) depts.add(r.department.trim());
+    });
+    return Array.from(depts).sort();
+  }, [registrations]);
+
   const directoryList = useMemo(() => {
-    const base = verifyQuery.trim() ? findRegistrationsByQuery(verifyQuery) : registrations;
-    if (eventFilter === "All") return base;
-    return base.filter((r) => r.eventTitle === eventFilter);
-  }, [verifyQuery, eventFilter, registrations]);
+    let base = verifyQuery.trim() ? findRegistrationsByQuery(verifyQuery) : registrations;
+    if (eventFilter !== "All") {
+      base = base.filter((r) => r.eventTitle === eventFilter);
+    }
+    if (statusFilter === "Verified") {
+      base = base.filter((r) => Boolean(r.checkedIn));
+    } else if (statusFilter === "Pending") {
+      base = base.filter((r) => !r.checkedIn);
+    }
+    if (deptFilter !== "All") {
+      base = base.filter((r) => (r.department || "").trim() === deptFilter);
+    }
+    return base;
+  }, [verifyQuery, eventFilter, statusFilter, deptFilter, registrations]);
 
   const totalRevenueINR = useMemo(
     () => registrations.reduce((sum, r) => sum + (Number(r.feeAmount) || 0), 0),
@@ -155,17 +262,28 @@ export default function DashboardPage() {
     [registrations]
   );
 
-  async function handleOneTimeBarcodeScan(codeOrId: string, matchedReg?: Registration) {
+  async function handleOneTimeQrScan(rawInput: string, matchedReg?: Registration) {
     if (!user) return;
-    const rawCode = (matchedReg?.registrationCode || matchedReg?.confirmationId || codeOrId).trim();
+    let extractedCode = (matchedReg?.registrationCode || matchedReg?.confirmationId || rawInput).trim();
+
+    if (!matchedReg && extractedCode.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(extractedCode);
+        if (parsed.code) extractedCode = String(parsed.code).trim();
+      } catch {
+        // leave as raw string if not valid JSON
+      }
+    }
+
+    const rawCode = extractedCode.toUpperCase();
     if (!rawCode) {
-      showToast("Enter or scan a barcode ID first.", "warning");
+      showToast("Scan a valid student QR code first.", "warning");
       return;
     }
 
     const foundReg = matchedReg || findRegistrationByExactBarcode(rawCode) || undefined;
 
-    // 1. Verify against server-side single-use barcode ledger
+    // Verify against server-side ledger + registered student records
     try {
       const res = await fetch("/api/verify-ticket", {
         method: "POST",
@@ -176,16 +294,30 @@ export default function DashboardPage() {
           studentName: foundReg?.name,
           usn: foundReg?.usn,
           eventTitle: foundReg?.eventTitle,
+          isRegistered: Boolean(foundReg),
         }),
       });
       const data = await res.json();
 
+      if (res.status === 404 || data.unregistered) {
+        playScanTone(false);
+        setScanResult({
+          valid: false,
+          alreadyScanned: false,
+          message: data.message || `UNREGISTERED QR CODE — Student not registered for "${rawCode}".`,
+        });
+        showToast("UNREGISTERED QR: Student is not registered!", "error");
+        return;
+      }
+
       if (!res.ok || data.alreadyScanned || !data.valid) {
-        // Also ensure localStorage reflects consumed lock
+        playScanTone(false);
         if (foundReg && !foundReg.checkedIn) {
           scanTicketOnce(foundReg.id, user.email);
           refreshData();
         }
+        syncRegistrationsFromServer().catch(() => {});
+        fetchRecentScans();
         setScanResult({
           valid: false,
           alreadyScanned: true,
@@ -198,11 +330,14 @@ export default function DashboardPage() {
         return;
       }
 
-      // First valid scan: permanently lock locally too
+      // First valid scan of registered student's QR: mark verified permanently
+      playScanTone(true);
       if (foundReg) {
         scanTicketOnce(foundReg.id, user.email);
         refreshData();
       }
+      syncRegistrationsFromServer().catch(() => {});
+      fetchRecentScans();
       setScanResult({
         valid: true,
         alreadyScanned: false,
@@ -211,10 +346,10 @@ export default function DashboardPage() {
         usn: foundReg?.usn || data.record?.usn,
         eventTitle: foundReg?.eventTitle || data.record?.eventTitle,
       });
-      showToast(`1st Scan Admitted: ${foundReg?.name || rawCode} (QR Code now locked)`, "success");
+      showToast(`QR Verified! Admitted ${foundReg?.name || data.record?.studentName || rawCode}`, "success");
     } catch {
-      // Offline/local fallback using single-use localStorage scanner
       const localRes = scanTicketOnce(rawCode, user.email);
+      playScanTone(localRes.valid);
       refreshData();
       setScanResult({
         valid: localRes.valid,
@@ -285,6 +420,7 @@ export default function DashboardPage() {
       coeRef: ev.coeRef,
       seats: String(ev.seats),
       fee: String(ev.fee),
+      image: ev.image || "",
       description: ev.description,
       formUrl: ev.formUrl,
       whatsappUrl: ev.whatsappUrl || OFFICIAL_WHATSAPP_GROUP_URL,
@@ -293,12 +429,65 @@ export default function DashboardPage() {
     setShowEventForm(true);
   }
 
-  function handleSaveEvent(e: React.FormEvent) {
+  function handleAdminImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          setUploadingImage(false);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.8);
+        try {
+          const res = await fetch("/api/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl: compressed }),
+          });
+          const data = await res.json();
+          if (res.ok && data.success && data.url) {
+            setEventForm((prev) => ({ ...prev, image: String(data.url) }));
+            showToast("Event picture uploaded & synced across devices!", "success");
+          } else {
+            setEventForm((prev) => ({ ...prev, image: compressed }));
+            showToast("Event picture loaded locally.", "info");
+          }
+        } catch {
+          setEventForm((prev) => ({ ...prev, image: compressed }));
+          showToast("Event picture loaded locally.", "info");
+        } finally {
+          setUploadingImage(false);
+        }
+      };
+      img.onerror = () => {
+        setUploadingImage(false);
+        showToast("Could not read selected image.", "error");
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  }
+
+  async function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
     if (!eventForm.title.trim() || !eventForm.date.trim() || !eventForm.venue.trim()) {
       showToast("Please fill Event Title, Date, and Venue.", "error");
       return;
     }
+
+    const resolvedImage = eventForm.image.trim() || getDefaultEventImage(eventForm.category);
 
     const payload = {
       title: eventForm.title.trim(),
@@ -311,6 +500,7 @@ export default function DashboardPage() {
       coeRef: eventForm.coeRef.trim() || "CoE Odd Sem · Custom",
       seats: Number(eventForm.seats) || 120,
       fee: Number(eventForm.fee) || 0,
+      image: resolvedImage,
       description: eventForm.description.trim() || "Official CMRIT campus event.",
       detailedDescription:
         eventForm.description.trim() || "Official CMRIT department/club event managed via Admin Console.",
@@ -325,13 +515,18 @@ export default function DashboardPage() {
     };
 
     if (editingEventId) {
-      updateEvent(editingEventId, payload);
-      showToast(`Updated "${payload.title}" successfully!`, "success");
+      const res = await updateEventOnServer(editingEventId, payload);
+      if (!res.success) {
+        showToast(res.error || "Failed to update event.", "error");
+        return;
+      }
+      showToast(`Updated "${payload.title}" across all devices!`, "success");
     } else {
-      addCustomEvent({
-        ...payload,
-        image: "https://images.unsplash.com/photo-1523580494863-6f3031224c94?w=900",
-      });
+      const res = await createEventOnServer(payload);
+      if (!res.success) {
+        showToast(res.error || "Failed to publish event.", "error");
+        return;
+      }
       showToast(`Published "${payload.title}" to Events Directory!`, "success");
     }
 
@@ -341,21 +536,29 @@ export default function DashboardPage() {
     refreshData();
   }
 
-  function handleRemoveEvent(ev: Event) {
-    removeEvent(ev.id);
+  async function handleRemoveEvent(ev: Event) {
+    const res = await removeEventOnServer(ev.id);
+    if (!res.success) {
+      showToast(res.error || "Failed to remove event.", "error");
+      return;
+    }
     showToast(`Removed event "${ev.title}".`, "warning");
     refreshData();
   }
 
-  function handleResetEvents() {
-    resetDefaultEvents();
+  async function handleResetEvents() {
+    const res = await resetEventsOnServer();
+    if (!res.success) {
+      showToast(res.error || "Failed to restore default events.", "error");
+      return;
+    }
     showToast("Restored all default CMRIT CoE events.", "info");
     refreshData();
   }
 
   function exportCsv() {
-    if (registrations.length === 0) {
-      showToast("No registrations to export yet.", "warning");
+    if (directoryList.length === 0) {
+      showToast("No registrations match the current filters to export.", "warning");
       return;
     }
     const headers = [
@@ -372,7 +575,7 @@ export default function DashboardPage() {
       "Transaction ID",
       "Checked In",
     ];
-    const rows = registrations.map((r) => [
+    const rows = directoryList.map((r) => [
       r.registrationCode || r.confirmationId,
       r.usn || "N/A",
       r.name,
@@ -394,7 +597,7 @@ export default function DashboardPage() {
     a.href = encoded;
     a.download = `CMRIT-Event-Registrations-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    showToast("Exported CSV attendance & payment report!", "success");
+    showToast(`Exported ${directoryList.length} registration(s) to CSV!`, "success");
   }
 
   if (loading) {
@@ -771,6 +974,70 @@ export default function DashboardPage() {
                   />
                 </div>
 
+                {/* Event Picture Upload / URL / Automatic Category Fallback */}
+                <div
+                  style={{
+                    gridColumn: "1 / -1",
+                    padding: "14px",
+                    borderRadius: "12px",
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <label style={miniLabelStyle}>
+                    <ImageIcon size={13} style={{ display: "inline", marginRight: "5px", verticalAlign: "-2px" }} />
+                    Event Picture (Optional — leaves empty to auto-pick a {eventForm.category} picture)
+                  </label>
+                  <div style={{ display: "flex", gap: "14px", alignItems: "center", flexWrap: "wrap", marginTop: "8px" }}>
+                    <img
+                      src={eventForm.image.trim() || getDefaultEventImage(eventForm.category)}
+                      alt="Event thumbnail preview"
+                      style={{
+                        width: "108px",
+                        height: "68px",
+                        objectFit: "cover",
+                        borderRadius: "10px",
+                        border: "1px solid var(--border)",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: "220px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <label
+                          className="outline-btn"
+                          style={{ padding: "7px 12px", fontSize: "12px", cursor: "pointer" }}
+                        >
+                          <Upload size={13} /> {uploadingImage ? "Uploading…" : "Upload Picture"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleAdminImageUpload}
+                            disabled={uploadingImage}
+                            style={{ display: "none" }}
+                          />
+                        </label>
+                        {eventForm.image && (
+                          <button
+                            type="button"
+                            onClick={() => setEventForm({ ...eventForm, image: "" })}
+                            className="outline-btn"
+                            style={{ padding: "7px 12px", fontSize: "12px" }}
+                          >
+                            <RotateCcw size={12} /> Reset to Auto Picture
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        className="input-field"
+                        placeholder="Or paste custom image URL (leave blank for automatic picture)"
+                        value={eventForm.image}
+                        onChange={(e) => setEventForm({ ...eventForm, image: e.target.value })}
+                        style={{ fontSize: "12.5px", padding: "8px 12px" }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div style={{ gridColumn: "1 / -1" }}>
                   <label style={miniLabelStyle}>Description</label>
                   <input
@@ -854,7 +1121,7 @@ export default function DashboardPage() {
                       )}
                     </div>
                     <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                      {ev.date} · {ev.venue} · {ev.seats} seats
+                      {ev.date} · {ev.venue} · {ev.registered}/{ev.seats} registered
                     </div>
                   </div>
 
@@ -895,63 +1162,60 @@ export default function DashboardPage() {
         {/* ── VOLUNTEER / ADMIN GATE CHECK-IN DESK ── */}
         {(isVolunteer || isAdmin) && (
           <div className="glass-card" style={{ padding: "24px", marginBottom: "38px" }}>
-            <div style={{ marginBottom: "16px" }}>
-              <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
-                <QrCode size={20} style={{ color: "var(--primary)" }} />
-                Single-Use QR Code Scanner &amp; Gate Verification Desk
-              </h2>
-              <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
-                Each student&apos;s QR code scans <strong>only once</strong>. Scanning a used QR code a second time is automatically blocked.
-              </p>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <QrCode size={20} style={{ color: "var(--primary)" }} />
+                  {isVolunteer && !isAdmin
+                    ? "Volunteer QR Scanner · Scan Registered Student QR to Verify"
+                    : "Single-Use QR Code Scanner & Gate Verification Desk"}
+                </h2>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  {isVolunteer && !isAdmin
+                    ? "Scan the registered student's QR code using your camera or QR image. Students are marked Verified only after a valid single-use QR scan."
+                    : "Each registered student's QR code scans only once. Scanning a used or unregistered QR code is automatically blocked."}
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                {ledgerStats && (
+                  <span
+                    className="mono"
+                    style={{
+                      fontSize: "11.5px",
+                      fontWeight: 700,
+                      padding: "6px 10px",
+                      borderRadius: "8px",
+                      background: "var(--surface-alt)",
+                      border: "1px solid var(--border)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Ledger: {ledgerStats.totalScanned}/{ledgerStats.totalIssued} scanned
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((s) => !s)}
+                  className="outline-btn"
+                  style={{ fontSize: "12px", padding: "7px 11px" }}
+                  title="Toggle QR scan beep sound"
+                >
+                  {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                  {soundEnabled ? "Sound On" : "Muted"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleManualSync}
+                  disabled={syncing}
+                  className="outline-btn"
+                  style={{ fontSize: "12px", padding: "7px 11px" }}
+                >
+                  <RefreshCw size={13} /> {syncing ? "Syncing…" : "Sync Devices"}
+                </button>
+              </div>
             </div>
 
-            {/* Instant Single-Use QR Code Scanner Form */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleOneTimeBarcodeScan(barcodeInput);
-                setBarcodeInput("");
-              }}
-              style={{
-                display: "flex",
-                gap: "10px",
-                flexWrap: "wrap",
-                padding: "14px",
-                borderRadius: "13px",
-                background: "var(--surface-alt)",
-                border: "1px solid var(--border-subtle)",
-                marginBottom: "16px",
-              }}
-            >
-              <div style={{ position: "relative", flex: 1, minWidth: "230px" }}>
-                <QrCode size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--primary)" }} />
-                <input
-                  className="input-field mono"
-                  placeholder="Scan QR or paste Pass Code (e.g. CMRIT26-E1-...)"
-                  value={barcodeInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    // Auto-extract `code` if a full QR JSON payload is scanned into the input
-                    if (val.trim().startsWith("{")) {
-                      try {
-                        const parsed = JSON.parse(val);
-                        if (parsed.code) {
-                          setBarcodeInput(String(parsed.code).toUpperCase());
-                          return;
-                        }
-                      } catch {
-                        // keep raw input while typing
-                      }
-                    }
-                    setBarcodeInput(val.toUpperCase());
-                  }}
-                  style={{ paddingLeft: "38px" }}
-                />
-              </div>
-              <button type="submit" className="primary-btn" style={{ padding: "10px 18px", fontSize: "13px" }}>
-                Scan QR Code (1-Time Only)
-              </button>
-            </form>
+            <QrScannerPanel onScan={(raw) => handleOneTimeQrScan(raw)} />
 
             {scanResult && (
               <div
@@ -980,8 +1244,43 @@ export default function DashboardPage() {
               </div>
             )}
 
-            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
-              <div style={{ position: "relative", flex: 1, minWidth: "230px" }}>
+            {recentScans.length > 0 && (
+              <div
+                style={{
+                  marginBottom: "16px",
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  background: "var(--surface-alt)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                <div style={{ fontSize: "11.5px", fontWeight: 800, color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "8px", letterSpacing: "0.04em" }}>
+                  Recent Verified Gate Check-ins (Cross-Device Ledger)
+                </div>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  {recentScans.slice(0, 6).map((sc) => (
+                    <span
+                      key={sc.code}
+                      style={{
+                        fontSize: "11.5px",
+                        padding: "5px 10px",
+                        borderRadius: "8px",
+                        background: "rgba(22, 163, 74, 0.1)",
+                        border: "1px solid rgba(22, 163, 74, 0.28)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <strong style={{ color: "#16a34a" }}>✓</strong> {sc.studentName || sc.code}{" "}
+                      {sc.usn ? <span className="mono">({sc.usn})</span> : ""}
+                      {sc.scannedAt ? ` · ${new Date(sc.scannedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
+              <div style={{ position: "relative", flex: 1, minWidth: "220px" }}>
                 <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
                 <input
                   className="input-field"
@@ -996,12 +1295,40 @@ export default function DashboardPage() {
                 className="input-field"
                 value={eventFilter}
                 onChange={(e) => setEventFilter(e.target.value)}
-                style={{ width: "auto", minWidth: "200px" }}
+                style={{ width: "auto", minWidth: "180px" }}
+                aria-label="Filter by event"
               >
                 <option value="All">All Events</option>
                 {allEvents.map((ev) => (
                   <option key={ev.id} value={ev.title}>
                     {ev.title}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="input-field"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as "All" | "Verified" | "Pending")}
+                style={{ width: "auto", minWidth: "155px" }}
+                aria-label="Filter by check-in status"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Verified">Verified (QR Scanned)</option>
+                <option value="Pending">Pending QR Scan</option>
+              </select>
+
+              <select
+                className="input-field"
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                style={{ width: "auto", minWidth: "150px" }}
+                aria-label="Filter by department"
+              >
+                <option value="All">All Departments</option>
+                {departmentOptions.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
                   </option>
                 ))}
               </select>
@@ -1071,30 +1398,59 @@ export default function DashboardPage() {
                       >
                         <QrCode size={14} /> View QR
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOneTimeBarcodeScan(r.registrationCode || r.confirmationId, r)}
-                        style={{
-                          padding: "8px 14px",
-                          borderRadius: "9px",
-                          border: "none",
-                          fontSize: "12px",
-                          fontWeight: 700,
-                          background: r.checkedIn ? "#475569" : "var(--primary)",
-                          color: "#ffffff",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                        }}
-                      >
-                        {r.checkedIn ? (
-                          <>
-                            <Lock size={12} /> Scanned Once (Locked)
-                          </>
-                        ) : (
-                          "Scan Once & Admit"
-                        )}
-                      </button>
+
+                      {/* Volunteers MUST scan the student's QR code above to verify; cannot bypass with manual click */}
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOneTimeQrScan(r.registrationCode || r.confirmationId, r)}
+                          style={{
+                            padding: "8px 14px",
+                            borderRadius: "9px",
+                            border: "none",
+                            fontSize: "12px",
+                            fontWeight: 700,
+                            background: r.checkedIn ? "#16a34a" : "var(--primary)",
+                            color: "#ffffff",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                          }}
+                        >
+                          {r.checkedIn ? (
+                            <>
+                              <CheckCircle2 size={13} /> Verified (1/1 Scan)
+                            </>
+                          ) : (
+                            "Scan Once & Verify"
+                          )}
+                        </button>
+                      ) : (
+                        <span
+                          style={{
+                            padding: "8px 14px",
+                            borderRadius: "9px",
+                            fontSize: "12px",
+                            fontWeight: 700,
+                            background: r.checkedIn ? "rgba(22, 163, 74, 0.14)" : "rgba(245, 158, 11, 0.14)",
+                            color: r.checkedIn ? "#16a34a" : "#d97706",
+                            border: `1px solid ${r.checkedIn ? "rgba(22, 163, 74, 0.35)" : "rgba(245, 158, 11, 0.35)"}`,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                          }}
+                        >
+                          {r.checkedIn ? (
+                            <>
+                              <CheckCircle2 size={13} /> Verified (QR Scanned)
+                            </>
+                          ) : (
+                            <>
+                              <Lock size={12} /> Scan Student QR Above
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CalendarDays, Menu, X, ArrowRight, LogOut, ChevronDown, LayoutDashboard } from "lucide-react";
-import { getUser, logoutUser, getInitials, getRoleLabel, type AuthUser } from "@/lib/auth";
+import { getUser, logoutUserServer, syncSessionFromServer, getInitials, getRoleLabel, type AuthUser } from "@/lib/auth";
 import ThemeToggle from "@/components/ThemeToggle";
 
 const links = [
@@ -25,6 +25,7 @@ export default function Navbar() {
 
   useEffect(() => {
     setUser(getUser());
+    syncSessionFromServer().then((u) => setUser(u));
     // Prefetch core boards and routes for zero-lag clicks
     router.prefetch("/");
     router.prefetch("/events");
@@ -56,8 +57,8 @@ export default function Navbar() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  function handleLogout() {
-    logoutUser();
+  async function handleLogout() {
+    await logoutUserServer();
     setUser(null);
     setDropOpen(false);
     router.push("/");

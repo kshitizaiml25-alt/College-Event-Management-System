@@ -1,5 +1,4 @@
-import fs from "fs";
-import path from "path";
+import { readJsonStore, writeJsonStore } from "@/lib/serverJsonStore";
 
 export interface BarcodeRecord {
   code: string;
@@ -14,32 +13,18 @@ export interface BarcodeRecord {
   scanAttempts: number;
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const LEDGER_FILE = path.join(DATA_DIR, "barcode-ledger.json");
+const LEDGER_FILE = "barcode-ledger.json";
 
 function readLedger(): Record<string, BarcodeRecord> {
-  try {
-    if (!fs.existsSync(LEDGER_FILE)) return {};
-    const raw = fs.readFileSync(LEDGER_FILE, "utf-8");
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+  const parsed = readJsonStore<Record<string, BarcodeRecord>>(LEDGER_FILE, {});
+  return parsed && typeof parsed === "object" ? parsed : {};
 }
 
 function writeLedger(ledger: Record<string, BarcodeRecord>): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(LEDGER_FILE, JSON.stringify(ledger, null, 2), "utf-8");
-  } catch (err) {
-    console.error("[BarcodeLedger] Failed writing ledger:", err);
-  }
+  writeJsonStore(LEDGER_FILE, ledger);
 }
 
-/** Pre-register an issued single-use barcode when ticket/email is created */
+/** Pre-register an issued single-use QR code when registration or ticket email is created */
 export function registerIssuedBarcode(data: {
   code: string;
   studentName?: string;
@@ -66,7 +51,7 @@ export function registerIssuedBarcode(data: {
 }
 
 /**
- * Verify and consume a barcode ONCE ONLY.
+ * Verify and consume a QR code ONCE ONLY.
  * 1st scan marks `scanned = true` permanently.
  * Any subsequent scan returns `alreadyScanned: true` and denies entry.
  */
@@ -76,16 +61,28 @@ export function scanBarcodeOnceServer(params: {
   studentName?: string;
   usn?: string;
   eventTitle?: string;
+  isRegistered?: boolean;
 }): {
   valid: boolean;
   alreadyScanned: boolean;
-  record: BarcodeRecord;
+  unregistered?: boolean;
+  record: BarcodeRecord | null;
   message: string;
 } {
   const key = params.code.trim().toUpperCase();
   const ledger = readLedger();
   const existing = ledger[key];
   const scanner = params.scannerEmail || "kshitijaman1235@gmail.com";
+
+  if (!existing && !params.isRegistered) {
+    return {
+      valid: false,
+      alreadyScanned: false,
+      unregistered: true,
+      record: null,
+      message: `UNREGISTERED QR CODE — No student registration found for "${key}". Student cannot be verified.`,
+    };
+  }
 
   if (existing && existing.scanned) {
     existing.scanAttempts = (existing.scanAttempts || 1) + 1;
@@ -129,4 +126,27 @@ export function scanBarcodeOnceServer(params: {
 export function getBarcodeStatus(code: string): BarcodeRecord | null {
   const ledger = readLedger();
   return ledger[code.trim().toUpperCase()] || null;
+}
+
+export function getAllLedgerRecords(): Record<string, BarcodeRecord> {
+  return readLedger();
+}
+
+export function getRecentScans(limit = 20): {
+  scans: BarcodeRecord[];
+  stats: { totalIssued: number; totalScanned: number };
+} {
+  const records = Object.values(readLedger());
+  const scanned = records
+    .filter((r) => r.scanned)
+    .sort((a, b) => new Date(b.scannedAt || b.issuedAt).getTime() - new Date(a.scannedAt || a.issuedAt).getTime())
+    .slice(0, limit);
+
+  return {
+    scans: scanned,
+    stats: {
+      totalIssued: records.length,
+      totalScanned: records.filter((r) => r.scanned).length,
+    },
+  };
 }

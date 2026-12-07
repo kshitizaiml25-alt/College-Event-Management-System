@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { X, CheckCircle, ExternalLink, Copy, Check } from "lucide-react";
-import { addRegistration, isAlreadyRegistered } from "@/lib/registrations";
+import { createRegistrationOnServer, isAlreadyRegistered } from "@/lib/registrations";
 import { getUser, canRegisterForEvents } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 
@@ -92,8 +92,9 @@ export default function RegisterModal({
     }
 
     setErrors({});
+    setLoading(true);
 
-    const reg = addRegistration({
+    const result = await createRegistrationOnServer({
       eventId,
       eventTitle,
       eventDate,
@@ -114,7 +115,12 @@ export default function RegisterModal({
     });
 
     setLoading(false);
-    setConfirmationId(reg.confirmationId);
+    if (!result.success || !result.registration) {
+      showToast(result.error || "Unable to complete registration.", "error");
+      return;
+    }
+
+    setConfirmationId(result.registration.confirmationId);
     showToast("Registration successful! Check your confirmation ID.", "success");
   }
 
