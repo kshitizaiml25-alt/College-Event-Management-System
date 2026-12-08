@@ -25,13 +25,17 @@ import {
   MessageCircle,
   Mail,
   Lock,
+  Unlock,
   AlertTriangle,
   Image as ImageIcon,
   Upload,
   RefreshCw,
   Volume2,
   VolumeX,
+  Users,
+  Flag,
 } from "lucide-react";
+import type { VolunteerEngagement } from "@/types/campus";
 import {
   getUser,
   logoutUserServer,
@@ -119,6 +123,13 @@ export default function DashboardPage() {
   } | null>(null);
   const [sendingPassId, setSendingPassId] = useState<string | null>(null);
   const [removingRegId, setRemovingRegId] = useState<string | null>(null);
+  const [volunteers, setVolunteers] = useState<VolunteerEngagement[]>([]);
+  const [myVolunteerDuty, setMyVolunteerDuty] = useState<VolunteerEngagement | null>(null);
+  const [adminAssignTarget, setAdminAssignTarget] = useState<Record<string, string>>({});
+  const [volunteerSelectedEventId, setVolunteerSelectedEventId] = useState("");
+  const [assigningVolunteerEmail, setAssigningVolunteerEmail] = useState<string | null>(null);
+  const [lockingVolunteerEmail, setLockingVolunteerEmail] = useState<string | null>(null);
+  const [togglingEventStatusId, setTogglingEventStatusId] = useState<string | null>(null);
 
   function playScanTone(success: boolean) {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -159,6 +170,26 @@ export default function DashboardPage() {
       .catch(() => {});
   }
 
+  function fetchVolunteersData(role: string) {
+    if (role !== "admin" && role !== "volunteer") return;
+    fetch("/api/volunteers", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (!d) return;
+        if (role === "admin" && Array.isArray(d.volunteers)) {
+          setVolunteers(d.volunteers);
+        }
+        if (role === "volunteer" && "volunteer" in d) {
+          const duty = (d.volunteer as VolunteerEngagement | null) || null;
+          setMyVolunteerDuty(duty);
+          if (duty?.assignedEventTitle) {
+            setEventFilter(duty.assignedEventTitle);
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
   function refreshData() {
     setRegistrations(getRegistrations());
     setAllEvents(getAllEvents());
@@ -168,13 +199,15 @@ export default function DashboardPage() {
     setSyncing(true);
     await Promise.all([syncEventsFromServer(), syncRegistrationsFromServer()]);
     fetchRecentScans();
+    if (user) fetchVolunteersData(user.role);
     refreshData();
     setSyncing(false);
-    showToast("Synced latest events, registrations & gate scans.", "info");
+    showToast("Synced latest events, volunteers, registrations & gate scans.", "info");
   }
 
   useEffect(() => {
     let active = true;
+    let pollTimer: number | null = null;
     const cached = getUser();
     if (cached) {
       setUser(cached);
@@ -202,6 +235,10 @@ export default function DashboardPage() {
       }
       if (serverUser.role === "admin" || serverUser.role === "volunteer") {
         fetchRecentScans();
+        fetchVolunteersData(serverUser.role);
+        pollTimer = window.setInterval(() => {
+          fetchVolunteersData(serverUser.role);
+        }, 15000);
       }
     });
 
@@ -210,6 +247,7 @@ export default function DashboardPage() {
     window.addEventListener("campushub:events", onSync);
     return () => {
       active = false;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
       window.removeEventListener("campushub:registrations", onSync);
       window.removeEventListener("campushub:events", onSync);
     };
@@ -264,8 +302,17 @@ export default function DashboardPage() {
     [registrations]
   );
 
+  const ongoingEvents = useMemo(
+    () => allEvents.filter((ev) => ev.status !== "ended"),
+    [allEvents]
+  );
+
   async function handleOneTimeQrScan(rawInput: string, matchedReg?: Registration) {
     if (!user) return;
+    if (user.role === "volunteer" && !myVolunteerDuty?.assignedEventId) {
+      showToast("Choose or wait for Admin assignment to an ongoing event before scanning QR codes.", "warning");
+      return;
+    }
     let extractedCode = (matchedReg?.registrationCode || matchedReg?.confirmationId || rawInput).trim();
 
     if (!matchedReg && extractedCode.startsWith("{")) {
@@ -569,6 +616,89 @@ export default function DashboardPage() {
     fetchRecentScans();
     refreshData();
     showToast(`Removed registration for ${r.name} and released seat.`, "warning");
+  }
+
+  async function handleToggleEventStatus(ev: Event) {
+    const nextStatus = ev.status === "ended" ? "ongoing" : "ended";
+    setTogglingEventStatusId(ev.id);
+    const res = await updateEventOnServer(ev.id, { status: nextStatus });
+    setTogglingEventStatusId(null);
+    if (!res.success) {
+      showToast(res.error || "Failed to update event status.", "error");
+      return;
+    }
+    refreshData();
+    if (user) fetchVolunteersData(user.role);
+    showToast(
+      nextStatus === "ended"
+        ? `Marked "${ev.title}" as ended and unlocked its assigned volunteers.`
+        : `Reopened "${ev.title}" as ongoing.`,
+      nextStatus === "ended" ? "info" : "success"
+    );
+  }
+
+  async function handleAssignVolunteer(volunteerEmail: string, eventId: string) {
+    if (!eventId) {
+      showToast("Select an ongoing event first.", "warning");
+      return;
+    }
+    setAssigningVolunteerEmail(volunteerEmail);
+    try {
+      const res = await fetch("/api/volunteers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ volunteerEmail, eventId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Could not assign volunteer.", "error");
+        if (user) fetchVolunteersData(user.role);
+        return;
+      }
+      if (user?.role === "volunteer") {
+        setMyVolunteerDuty(data.volunteer || null);
+        if (data.volunteer?.assignedEventTitle) {
+          setEventFilter(data.volunteer.assignedEventTitle);
+        }
+        showToast(`Locked into "${data.volunteer?.assignedEventTitle}" until event ends.`, "success");
+      } else {
+        fetchVolunteersData("admin");
+        showToast(`Engaged volunteer in "${data.volunteer?.assignedEventTitle}".`, "success");
+      }
+    } catch {
+      showToast("Network error while assigning volunteer.", "error");
+    } finally {
+      setAssigningVolunteerEmail(null);
+    }
+  }
+
+  async function handleToggleVolunteerLock(v: VolunteerEngagement) {
+    const currentlyLocked = v.locked ?? Boolean(v.assignedEventId);
+    const nextLocked = !currentlyLocked;
+    setLockingVolunteerEmail(v.email);
+    try {
+      const res = await fetch("/api/volunteers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ volunteerEmail: v.email, locked: nextLocked }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Could not update volunteer lock.", "error");
+        return;
+      }
+      fetchVolunteersData("admin");
+      showToast(
+        nextLocked
+          ? `Locked ${v.firstName} ${v.lastName}${v.assignedEventTitle ? ` to "${v.assignedEventTitle}"` : ""}.`
+          : `Unlocked ${v.firstName} ${v.lastName} — event can now be changed.`,
+        nextLocked ? "info" : "success"
+      );
+    } catch {
+      showToast("Network error while updating volunteer lock.", "error");
+    } finally {
+      setLockingVolunteerEmail(null);
+    }
   }
 
   function exportCsv() {
@@ -1134,13 +1264,49 @@ export default function DashboardPage() {
                           • Inter-College Open
                         </span>
                       )}
+                      <span
+                        style={{
+                          fontSize: "10.5px",
+                          fontWeight: 800,
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          background: ev.status === "ended" ? "rgba(100, 116, 139, 0.16)" : "rgba(22, 163, 74, 0.14)",
+                          color: ev.status === "ended" ? "#64748b" : "#16a34a",
+                        }}
+                      >
+                        {ev.status === "ended" ? "Ended" : "Ongoing"}
+                      </span>
                     </div>
                     <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                       {ev.date} · {ev.venue} · {ev.registered}/{ev.seats} registered
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", gap: "8px" }}>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleEventStatus(ev)}
+                      disabled={togglingEventStatusId === ev.id}
+                      className="outline-btn"
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: "12px",
+                        color: ev.status === "ended" ? "#16a34a" : "#d97706",
+                        borderColor: ev.status === "ended" ? "rgba(22, 163, 74, 0.35)" : "rgba(245, 158, 11, 0.4)",
+                      }}
+                      title={
+                        ev.status === "ended"
+                          ? "Reopen event as ongoing"
+                          : "Mark event ended and unlock assigned volunteers"
+                      }
+                    >
+                      <Flag size={13} />{" "}
+                      {togglingEventStatusId === ev.id
+                        ? "Updating…"
+                        : ev.status === "ended"
+                        ? "Reopen"
+                        : "End Event"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => startEditEvent(ev)}
@@ -1173,6 +1339,405 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
+
+        {/* ── ADMIN VOLUNTEER ENGAGEMENT & LIVE PRESENCE MONITOR ── */}
+        {isAdmin && (
+          <div className="glass-card" style={{ padding: "24px", marginBottom: "34px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Users size={19} style={{ color: "var(--primary)" }} />
+                  Engaged Volunteers &amp; Live Console Activity
+                </h2>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  See which volunteers are logged into their console, which event they are engaged in (locked until event ends), or assign unassigned volunteers to an ongoing event.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                <span
+                  style={{
+                    fontSize: "11.5px",
+                    fontWeight: 700,
+                    padding: "5px 10px",
+                    borderRadius: "999px",
+                    background: "rgba(22, 163, 74, 0.12)",
+                    color: "#16a34a",
+                  }}
+                >
+                  {volunteers.filter((v) => v.loggedIn).length} Logged In Now
+                </span>
+                <span
+                  style={{
+                    fontSize: "11.5px",
+                    fontWeight: 700,
+                    padding: "5px 10px",
+                    borderRadius: "999px",
+                    background: "rgba(79, 70, 229, 0.12)",
+                    color: "var(--primary)",
+                  }}
+                >
+                  {volunteers.filter((v) => Boolean(v.assignedEventId)).length} Engaged in Events
+                </span>
+              </div>
+            </div>
+
+            {volunteers.length === 0 ? (
+              <div style={{ padding: "24px", textAlign: "center", borderRadius: "12px", background: "var(--surface-alt)", border: "1px dashed var(--border)" }}>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  No volunteer accounts found yet. Volunteers appear here automatically as soon as they sign up or log in.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {volunteers.map((v) => {
+                  const defaultChoice =
+                    adminAssignTarget[v.email] ?? v.assignedEventId ?? (ongoingEvents[0]?.id || "");
+                  const isBusy = assigningVolunteerEmail === v.email;
+                  const isLockBusy = lockingVolunteerEmail === v.email;
+                  const isLocked = v.locked ?? Boolean(v.assignedEventId);
+                  return (
+                    <div
+                      key={v.email}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "12px",
+                        padding: "14px 16px",
+                        borderRadius: "12px",
+                        background: "var(--surface-alt)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                          <strong style={{ fontSize: "14.5px", color: "var(--text-primary)" }}>
+                            {v.firstName} {v.lastName}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 800,
+                              padding: "2px 9px",
+                              borderRadius: "999px",
+                              background: v.loggedIn ? "rgba(22, 163, 74, 0.14)" : "rgba(100, 116, 139, 0.14)",
+                              color: v.loggedIn ? "#16a34a" : "#64748b",
+                            }}
+                          >
+                            {v.loggedIn ? "● Logged In (Active Console)" : "○ Logged Out"}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 800,
+                              padding: "2px 9px",
+                              borderRadius: "999px",
+                              background: isLocked ? "rgba(245, 158, 11, 0.14)" : "rgba(14, 165, 233, 0.14)",
+                              color: isLocked ? "#d97706" : "#0284c7",
+                            }}
+                          >
+                            {isLocked ? "🔒 Locked" : "🔓 Unlocked"}
+                          </span>
+                          {v.usn && (
+                            <span className="mono" style={{ fontSize: "11px", color: "var(--primary)", fontWeight: 700 }}>
+                              {v.usn}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                          {v.email} {v.department ? `· ${v.department}` : ""}
+                          {v.lastSeenAt ? ` · Last active: ${new Date(v.lastSeenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        {v.assignedEventId && (
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              padding: "8px 14px",
+                              borderRadius: "10px",
+                              background: isLocked ? "rgba(79, 70, 229, 0.12)" : "rgba(14, 165, 233, 0.1)",
+                              border: `1px solid ${isLocked ? "rgba(79, 70, 229, 0.3)" : "rgba(14, 165, 233, 0.32)"}`,
+                              color: isLocked ? "var(--primary)" : "#0284c7",
+                              fontSize: "12.5px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {isLocked ? <Lock size={13} /> : <Unlock size={13} />}
+                            <span>
+                              Engaged in: <strong>{v.assignedEventTitle}</strong>
+                            </span>
+                            <span style={{ fontSize: "11px", opacity: 0.8, fontWeight: 500 }}>
+                              ({v.assignedBy === "self" ? "Self-selected" : v.assignedBy || "Admin"})
+                            </span>
+                          </div>
+                        )}
+
+                        {(!v.assignedEventId || !isLocked) && (
+                          <>
+                            <select
+                              className="input-field"
+                              value={defaultChoice}
+                              onChange={(e) =>
+                                setAdminAssignTarget((prev) => ({ ...prev, [v.email]: e.target.value }))
+                              }
+                              style={{ width: "auto", minWidth: "200px", fontSize: "12.5px", padding: "7px 10px" }}
+                              aria-label={`Assign event to ${v.firstName}`}
+                            >
+                              {ongoingEvents.length === 0 ? (
+                                <option value="">No ongoing events</option>
+                              ) : (
+                                ongoingEvents.map((ev) => (
+                                  <option key={ev.id} value={ev.id}>
+                                    {ev.title}
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleAssignVolunteer(v.email, defaultChoice)}
+                              disabled={isBusy || !defaultChoice}
+                              className="primary-btn"
+                              style={{ padding: "8px 14px", fontSize: "12px" }}
+                            >
+                              {isBusy ? "Saving…" : v.assignedEventId ? "Switch & Lock" : "Engage in Event"}
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleVolunteerLock(v)}
+                          disabled={isLockBusy}
+                          className="outline-btn"
+                          style={{
+                            padding: "8px 12px",
+                            fontSize: "12px",
+                            color: isLocked ? "#16a34a" : "#d97706",
+                            borderColor: isLocked ? "rgba(22, 163, 74, 0.35)" : "rgba(245, 158, 11, 0.4)",
+                          }}
+                          title={isLocked ? "Unlock volunteer so event can be changed" : "Lock volunteer"}
+                        >
+                          {isLocked ? <Unlock size={13} /> : <Lock size={13} />}
+                          {isLockBusy ? "Updating…" : isLocked ? "Unlock Volunteer" : "Lock Volunteer"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── VOLUNTEER DUTY ASSIGNMENT & EVENT LOCK DESK ── */}
+        {isVolunteer && !isAdmin && (() => {
+          const isDutyLocked = myVolunteerDuty?.locked ?? Boolean(myVolunteerDuty?.assignedEventId);
+          return (
+          <div className="glass-card" style={{ padding: "24px", marginBottom: "30px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <HandHelping size={20} style={{ color: "var(--primary)" }} />
+                  Volunteer Event Engagement ({ongoingEvents.length} Ongoing Events)
+                </h2>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  {myVolunteerDuty?.assignedEventId
+                    ? isDutyLocked
+                      ? "You are engaged in an active event. Your assignment is locked until this event ends or Admin unlocks you."
+                      : "Admin unlocked your assignment — you can keep this event or switch to another ongoing event below."
+                    : isDutyLocked
+                    ? "Your account is currently locked by Admin. Ask Admin to unlock you or assign an event."
+                    : "Choose one ongoing event to volunteer for (or wait for an Admin assignment). Once assigned, it is locked until the event ends."}
+                </p>
+              </div>
+              <span
+                style={{
+                  fontSize: "11.5px",
+                  fontWeight: 800,
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  background: myVolunteerDuty?.assignedEventId
+                    ? isDutyLocked
+                      ? "rgba(22, 163, 74, 0.14)"
+                      : "rgba(14, 165, 233, 0.14)"
+                    : isDutyLocked
+                    ? "rgba(239, 68, 68, 0.12)"
+                    : "rgba(245, 158, 11, 0.14)",
+                  color: myVolunteerDuty?.assignedEventId
+                    ? isDutyLocked
+                      ? "#16a34a"
+                      : "#0284c7"
+                    : isDutyLocked
+                    ? "#ef4444"
+                    : "#d97706",
+                }}
+              >
+                {myVolunteerDuty?.assignedEventId
+                  ? isDutyLocked
+                    ? "🔒 Engaged & Locked"
+                    : "🔓 Unlocked by Admin"
+                  : isDutyLocked
+                  ? "🔒 Locked by Admin"
+                  : "Unassigned — Pick 1 Event"}
+              </span>
+            </div>
+
+            {myVolunteerDuty?.assignedEventId && (
+              <div
+                style={{
+                  padding: "18px 20px",
+                  marginBottom: isDutyLocked ? 0 : "16px",
+                  borderRadius: "14px",
+                  background: isDutyLocked ? "rgba(79, 70, 229, 0.08)" : "rgba(14, 165, 233, 0.08)",
+                  border: `1px solid ${isDutyLocked ? "rgba(79, 70, 229, 0.32)" : "rgba(14, 165, 233, 0.32)"}`,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "14px",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "11px", fontWeight: 800, textTransform: "uppercase", color: isDutyLocked ? "var(--primary)" : "#0284c7", letterSpacing: "0.05em", marginBottom: "4px" }}>
+                    Active Event Duty · Visible to Admin Console
+                  </div>
+                  <div style={{ fontSize: "17px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "4px" }}>
+                    {myVolunteerDuty.assignedEventTitle}
+                  </div>
+                  <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
+                    {myVolunteerDuty.assignedEventDate} · {myVolunteerDuty.assignedEventVenue} · Assigned by:{" "}
+                    <strong>{myVolunteerDuty.assignedBy === "self" ? "Self" : myVolunteerDuty.assignedBy}</strong>
+                  </div>
+                </div>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "9px 14px",
+                    borderRadius: "10px",
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {isDutyLocked ? (
+                    <>
+                      <Lock size={14} style={{ color: "var(--primary)" }} /> Locked Until Event Ends
+                    </>
+                  ) : (
+                    <>
+                      <Unlock size={14} style={{ color: "#0284c7" }} /> Unlocked — Can Switch Below
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
+
+            {!isDutyLocked && (
+              ongoingEvents.length === 0 ? (
+              <div style={{ padding: "20px", borderRadius: "12px", background: "var(--surface-alt)", border: "1px dashed var(--border)", textAlign: "center" }}>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  No ongoing events available right now. Ask an Admin to publish or reopen an event.
+                </p>
+              </div>
+            ) : (
+              <div>
+                {myVolunteerDuty?.lastCompletedEventTitle && !myVolunteerDuty.assignedEventId && (
+                  <div
+                    style={{
+                      padding: "10px 14px",
+                      marginBottom: "14px",
+                      borderRadius: "10px",
+                      background: "rgba(22, 163, 74, 0.1)",
+                      border: "1px solid rgba(22, 163, 74, 0.3)",
+                      color: "#16a34a",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    ✓ Previous duty ended ({myVolunteerDuty.lastCompletedEventTitle}). You can now choose a new event below.
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                    gap: "12px",
+                  }}
+                >
+                  {ongoingEvents.map((ev) => {
+                    const isCurrent = myVolunteerDuty?.assignedEventId === ev.id;
+                    const selected = (volunteerSelectedEventId || ongoingEvents[0]?.id) === ev.id;
+                    const busy = assigningVolunteerEmail === user.email;
+                    return (
+                      <div
+                        key={ev.id}
+                        style={{
+                          padding: "14px",
+                          borderRadius: "12px",
+                          background: isCurrent || selected ? "rgba(79, 70, 229, 0.08)" : "var(--surface-alt)",
+                          border: isCurrent || selected ? "2px solid var(--primary)" : "1px solid var(--border)",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
+                            <span style={{ fontSize: "10.5px", fontWeight: 800, color: "var(--primary)", textTransform: "uppercase" }}>
+                              {ev.category}
+                            </span>
+                            <span style={{ fontSize: "10.5px", fontWeight: 700, color: isCurrent ? "#0284c7" : "#16a34a" }}>
+                              {isCurrent ? "Current Event" : "Ongoing"}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "4px" }}>
+                            {ev.title}
+                          </div>
+                          <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                            {ev.date} · {ev.venue}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVolunteerSelectedEventId(ev.id);
+                            handleAssignVolunteer(user.email, ev.id);
+                          }}
+                          disabled={busy}
+                          className={isCurrent || selected ? "primary-btn" : "outline-btn"}
+                          style={{ width: "100%", padding: "8px 12px", fontSize: "12px", justifyContent: "center" }}
+                        >
+                          {busy && selected
+                            ? "Engaging…"
+                            : isCurrent
+                            ? "Keep & Re-Lock Event"
+                            : myVolunteerDuty?.assignedEventId
+                            ? "Switch & Lock Into Event"
+                            : "Engage & Lock Into Event"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )
+            )}
+          </div>
+          );
+        })()}
 
         {/* ── VOLUNTEER / ADMIN GATE CHECK-IN DESK ── */}
         {(isVolunteer || isAdmin) && (
@@ -1310,8 +1875,29 @@ export default function DashboardPage() {
                 className="input-field"
                 value={eventFilter}
                 onChange={(e) => setEventFilter(e.target.value)}
-                style={{ width: "auto", minWidth: "180px" }}
+                disabled={
+                  isVolunteer &&
+                  !isAdmin &&
+                  Boolean(myVolunteerDuty?.assignedEventTitle) &&
+                  myVolunteerDuty?.locked !== false
+                }
+                style={{
+                  width: "auto",
+                  minWidth: "180px",
+                  opacity:
+                    isVolunteer &&
+                    !isAdmin &&
+                    myVolunteerDuty?.assignedEventTitle &&
+                    myVolunteerDuty?.locked !== false
+                      ? 0.78
+                      : 1,
+                }}
                 aria-label="Filter by event"
+                title={
+                  isVolunteer && !isAdmin && myVolunteerDuty?.assignedEventTitle
+                    ? `Locked to ${myVolunteerDuty.assignedEventTitle} until the event ends`
+                    : "Filter by event"
+                }
               >
                 <option value="All">All Events</option>
                 {allEvents.map((ev) => (

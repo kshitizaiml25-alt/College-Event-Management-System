@@ -319,6 +319,12 @@ export async function getSessionUserFromCookies(): Promise<AuthUser | null> {
   return verifySessionToken(token);
 }
 
+export function listServerVolunteerAccounts(): AuthUser[] {
+  return getServerAccounts()
+    .filter((acc) => acc.role === "volunteer")
+    .map(toAuthUser);
+}
+
 interface PasswordResetRecord {
   email: string;
   codeHash: string;

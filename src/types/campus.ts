@@ -39,3 +39,24 @@ export interface Registration {
   whatsappUrl?: string;
   registeredAt: string;
 }
+
+export interface VolunteerEngagement {
+  email: string;
+  firstName: string;
+  lastName: string;
+  usn?: string;
+  department?: string;
+  loggedIn: boolean;
+  lastLoginAt?: string;
+  lastSeenAt?: string;
+  lastLogoutAt?: string;
+  assignedEventId?: string;
+  assignedEventTitle?: string;
+  assignedEventDate?: string;
+  assignedEventVenue?: string;
+  assignedBy?: string;
+  assignedAt?: string;
+  locked?: boolean;
+  lockedBy?: string;
+  lastCompletedEventTitle?: string;
+}

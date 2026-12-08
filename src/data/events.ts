@@ -20,6 +20,8 @@ export interface Event {
   prizePool?: string;
   formUrl: string;
   tags: string[];
+  status?: "ongoing" | "ended";
+  endedAt?: string;
 }
 
 export const OFFICIAL_WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/EVo0dXZYrTt1ppqO9kHOvX";

@@ -2,11 +2,17 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
   authenticateServerUser,
+  getSessionUserFromCookies,
   registerServerAccount,
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifySessionToken,
 } from "@/lib/serverAuthStore";
+import {
+  recordVolunteerLogin,
+  recordVolunteerLogout,
+  touchVolunteerSession,
+} from "@/lib/serverVolunteersStore";
 import type { AuthUser, UserRole } from "@/types/campus";
 
 function buildSessionResponse(user: AuthUser, req: Request) {
@@ -30,6 +36,9 @@ export async function GET() {
   const user = verifySessionToken(token);
   if (!user) {
     return NextResponse.json({ authenticated: false, user: null });
+  }
+  if (user.role === "volunteer") {
+    touchVolunteerSession(user);
   }
   return NextResponse.json({ authenticated: true, user });
 }
@@ -59,6 +68,9 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+      if (result.user.role === "volunteer") {
+        recordVolunteerLogin(result.user);
+      }
       return buildSessionResponse(result.user, req);
     }
 
@@ -76,6 +88,9 @@ export async function POST(req: Request) {
       );
     }
 
+    if (result.user.role === "volunteer") {
+      recordVolunteerLogin(result.user);
+    }
     return buildSessionResponse(result.user, req);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Authentication error";
@@ -84,6 +99,10 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE() {
+  const user = await getSessionUserFromCookies();
+  if (user?.role === "volunteer") {
+    recordVolunteerLogout(user.email);
+  }
   const res = NextResponse.json({ success: true });
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,

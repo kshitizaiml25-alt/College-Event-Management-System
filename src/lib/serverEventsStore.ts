@@ -1,6 +1,7 @@
 import { events as defaultEvents, type Event } from "@/data/events";
 import { getDefaultEventImage, normalizeWhatsappUrl } from "@/lib/eventDefaults";
 import { readJsonStore, writeJsonStore } from "@/lib/serverJsonStore";
+import { releaseVolunteersForEndedEvent } from "@/lib/serverVolunteersStore";
 
 const EVENTS_FILE = "events.json";
 
@@ -55,10 +56,16 @@ export function updateServerEvent(id: string, patch: Partial<Event>): Event | nu
   if (idx === -1) return null;
 
   const nextCategory = patch.category || current[idx].category;
+  const nextStatus = patch.status ?? current[idx].status ?? "ongoing";
   const updatedItem: Event = {
     ...current[idx],
     ...patch,
     id: current[idx].id,
+    status: nextStatus,
+    endedAt:
+      nextStatus === "ended"
+        ? current[idx].endedAt || new Date().toISOString()
+        : undefined,
     image:
       patch.image !== undefined
         ? patch.image.trim() || getDefaultEventImage(nextCategory)
@@ -69,6 +76,9 @@ export function updateServerEvent(id: string, patch: Partial<Event>): Event | nu
   const updated = [...current];
   updated[idx] = updatedItem;
   writeJsonStore(EVENTS_FILE, updated);
+  if (nextStatus === "ended") {
+    releaseVolunteersForEndedEvent(id);
+  }
   return updatedItem;
 }
 
@@ -108,6 +118,7 @@ export function removeServerEvent(id: string): boolean {
   const filtered = current.filter((e) => e.id !== id);
   if (filtered.length === current.length) return false;
   writeJsonStore(EVENTS_FILE, filtered);
+  releaseVolunteersForEndedEvent(id);
   return true;
 }
 
