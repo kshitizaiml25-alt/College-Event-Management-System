@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import HomeFeaturedEvents from "@/components/HomeFeaturedEvents";
 import HomeTopBar from "@/components/HomeTopBar";
+import WelcomeSplash from "@/components/WelcomeSplash";
 
 const stats = [
   { label: "Years of CMRIT", value: "25+" },
@@ -56,6 +57,7 @@ const clubs = [
 export default function HomePage() {
   return (
     <>
+      <WelcomeSplash />
       {/* ── Hero + Institutional Top Corners (Top-Left CoE Calendar & Top-Right CMRIT Logo) ── */}
       <section style={{ padding: "28px 0 68px" }}>
         <div className="container">

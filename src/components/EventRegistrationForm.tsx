@@ -19,6 +19,10 @@ import {
   Lock,
   MessageCircle,
   Globe,
+  Landmark,
+  Users,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { isOpenToExternalColleges, OFFICIAL_WHATSAPP_GROUP_URL, type Event } from "@/data/events";
 import { getEventById, syncEventsFromServer } from "@/lib/eventsStore";
@@ -39,6 +43,7 @@ import {
 } from "@/lib/auth";
 import { useToast } from "@/context/ToastContext";
 import QrPass from "@/components/QrPass";
+import { downloadEventIcs } from "@/lib/icsCalendar";
 
 interface Props {
   event: Event;
@@ -171,15 +176,27 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
   }, [initialEvent.id]);
 
   // Rupee Payment state
-  const [paymentMethod, setPaymentMethod] = useState<"UPI" | "Card / NetBanking">("UPI");
+  const [paymentMethod, setPaymentMethod] = useState<"UPI" | "NetBanking" | "Debit / Credit Card">("UPI");
+  const [upiApp, setUpiApp] = useState("GPay");
+  const [bankName, setBankName] = useState("SBI");
   const [upiQrUrl, setUpiQrUrl] = useState("");
   const [utrNumber, setUtrNumber] = useState("");
+  const [netBankingRef, setNetBankingRef] = useState("");
   const [cardLast4, setCardLast4] = useState("");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [completedReg, setCompletedReg] = useState<Registration | null>(null);
   const [emailStatus, setEmailStatus] = useState<{ sent: boolean; message?: string } | null>(null);
+
+  // Team / Squad Registration state
+  const [teamName, setTeamName] = useState("");
+  const [teamMembers, setTeamMembers] = useState<{ name: string; usn: string }[]>([]);
+  const isTeamEvent = Boolean(event.teamSize && /2|3|4|squad|group|team/i.test(event.teamSize));
+
+  // Waitlist state (when event is full)
+  const [waitlistJoined, setWaitlistJoined] = useState<{ position: number; email: string } | null>(null);
+  const [waitlistLoading, setWaitlistLoading] = useState(false);
 
   const isPaidEvent = event.fee > 0;
   const extraQuestion = eventQuestions[event.id] || {
@@ -256,7 +273,7 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
       setStep("payment");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else {
-      finalizeRegistration("Free Entry", "FREE-CMRIT-2026");
+      finalizeRegistration("Free Entry", "Free Entry", "FREE-CMRIT-2026");
     }
   }
 
@@ -264,38 +281,60 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
     e.preventDefault();
     if (paymentMethod === "UPI") {
       if (!utrNumber.trim() || utrNumber.trim().length < 8) {
-        setErrors({ utr: "Enter a valid UPI Reference / UTR ID (min 8 characters) or click Simulate UPI Payment." });
+        setErrors({ utr: "Enter a valid UPI Reference / UTR ID (min 8 characters) or click Instant Test Pay." });
         return;
       }
-      await finalizeRegistration("UPI", utrNumber.trim().toUpperCase());
+      await finalizeRegistration("UPI", `UPI (${upiApp})`, utrNumber.trim().toUpperCase());
+    } else if (paymentMethod === "NetBanking") {
+      if (!netBankingRef.trim() || netBankingRef.trim().length < 6) {
+        setErrors({ netbanking: "Enter a valid NetBanking Reference / IMPS ID (min 6 chars) or click Instant Test Pay." });
+        return;
+      }
+      await finalizeRegistration("NetBanking", `NetBanking (${bankName})`, netBankingRef.trim().toUpperCase());
     } else {
       if (!cardLast4.trim() || cardLast4.trim().length < 4) {
-        setErrors({ card: "Enter last 4 digits of card or click Simulate Instant Payment." });
+        setErrors({ card: "Enter last 4 digits of card or click Instant Test Pay." });
         return;
       }
-      await finalizeRegistration("Card / NetBanking", `CARD-${cardLast4.trim()}-${Date.now().toString().slice(-4)}`);
+      const digits = cardLast4.trim();
+      await finalizeRegistration(
+        "Debit / Credit Card",
+        `Debit / Credit Card (•••• ${digits})`,
+        `CARD-${digits}-${Date.now().toString().slice(-4)}`
+      );
     }
   }
 
   function simulateInstantPayment() {
-    const autoTxn =
-      paymentMethod === "UPI"
-        ? `UPI${Math.floor(100000000000 + Math.random() * 899999999999)}`
-        : `PG${Math.floor(10000000 + Math.random() * 89999999)}`;
     if (paymentMethod === "UPI") {
+      const autoTxn = `UPI${Math.floor(100000000000 + Math.random() * 899999999999)}`;
       setUtrNumber(autoTxn);
+      setErrors({});
+      finalizeRegistration("UPI", `UPI (${upiApp})`, autoTxn);
+    } else if (paymentMethod === "NetBanking") {
+      const bankCode = bankName.split(" ")[0].toUpperCase();
+      const autoTxn = `NB-${bankCode}-${Math.floor(100000 + Math.random() * 899999)}`;
+      setNetBankingRef(autoTxn);
+      setErrors({});
+      finalizeRegistration("NetBanking", `NetBanking (${bankName})`, autoTxn);
     } else {
+      const autoTxn = `CARD-4242-${Date.now().toString().slice(-4)}`;
       setCardLast4("4242");
+      setErrors({});
+      finalizeRegistration("Debit / Credit Card", "Debit / Credit Card (•••• 4242)", autoTxn);
     }
-    setErrors({});
-    finalizeRegistration(paymentMethod, autoTxn);
   }
 
   async function finalizeRegistration(
-    method: "Free Entry" | "UPI" | "Card / NetBanking",
+    method: "Free Entry" | "UPI" | "NetBanking" | "Debit / Credit Card",
+    sourceLabel: string,
     txnId: string
   ) {
     setLoading(true);
+    const cleanedMembers = teamMembers
+      .filter((m) => m.name.trim() || m.usn.trim())
+      .map((m) => ({ name: m.name.trim(), usn: m.usn.trim().toUpperCase() }));
+
     const result = await createRegistrationOnServer({
       eventId: event.id,
       eventTitle: event.title,
@@ -314,7 +353,10 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
       feeAmount: event.fee,
       paymentStatus: event.fee > 0 ? "paid" : "free",
       paymentMethod: method,
+      paymentSource: sourceLabel,
       transactionId: txnId,
+      ...(teamName.trim() ? { teamName: teamName.trim() } : {}),
+      ...(cleanedMembers.length > 0 ? { teamMembers: cleanedMembers } : {}),
       whatsappUrl:
         event.whatsappUrl && !event.whatsappUrl.includes("chat.whatsapp.com/CMRIT")
           ? event.whatsappUrl
@@ -352,7 +394,7 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
         college: reg.college,
         year: `${form.eventSpecificAnswer}`,
         feeAmount: event.fee,
-        paymentMethod: method,
+        paymentMethod: sourceLabel,
         transactionId: txnId,
         whatsappUrl: reg.whatsappUrl,
       }),
@@ -368,6 +410,40 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
       .catch(() => {
         setEmailStatus({ sent: false });
       });
+  }
+
+  async function handleJoinWaitlist(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.name.trim() || !form.usn.trim() || !form.email.trim()) {
+      showToast("Enter Full Name, USN, and Email to join the waitlist.", "error");
+      return;
+    }
+    setWaitlistLoading(true);
+    try {
+      const res = await fetch("/api/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: event.id,
+          eventTitle: event.title,
+          name: form.name.trim(),
+          usn: form.usn.trim().toUpperCase(),
+          email: form.email.trim(),
+          phone: form.phone.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Could not join waitlist.", "error");
+        return;
+      }
+      setWaitlistJoined({ position: data.position || 1, email: form.email.trim() });
+      showToast(data.message || "Joined event waitlist!", "success");
+    } catch {
+      showToast("Network error while joining waitlist.", "error");
+    } finally {
+      setWaitlistLoading(false);
+    }
   }
 
   const eligibility = canRegisterForEvents(currentUser, event);
@@ -393,21 +469,92 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
         <div
           className="glass-card"
           style={{
-            padding: "36px 28px",
+            padding: "32px 26px",
             borderTop: "6px solid #f59e0b",
-            textAlign: "center",
           }}
         >
-          <Lock size={34} style={{ color: "#d97706", margin: "0 auto 14px" }} />
-          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "10px" }}>
-            Registration Full ({event.seats} / {event.seats} Seats Taken)
-          </h1>
-          <p className="muted" style={{ fontSize: "14.5px", lineHeight: 1.7, marginBottom: "22px" }}>
-            All seats for <strong>{event.title}</strong> have been filled. Explore other upcoming CMRIT events below.
-          </p>
-          <Link href="/events" className="primary-btn">
-            Explore Open Events <ArrowRight size={15} />
-          </Link>
+          <div style={{ textAlign: "center", marginBottom: "22px" }}>
+            <Lock size={34} style={{ color: "#d97706", margin: "0 auto 12px" }} />
+            <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "8px" }}>
+              Registration Full ({event.seats} / {event.seats} Seats Taken)
+            </h1>
+            <p className="muted" style={{ fontSize: "14px", lineHeight: 1.6, margin: 0 }}>
+              All seats for <strong>{event.title}</strong> are currently filled. Join the waitlist below to get notified via Gmail automatically if a seat opens!
+            </p>
+          </div>
+
+          {waitlistJoined ? (
+            <div
+              style={{
+                padding: "16px",
+                borderRadius: "12px",
+                background: "rgba(22, 163, 74, 0.12)",
+                border: "1px solid rgba(22, 163, 74, 0.35)",
+                color: "#16a34a",
+                textAlign: "center",
+                fontWeight: 700,
+                fontSize: "13.5px",
+                marginBottom: "18px",
+              }}
+            >
+              ✓ Waitlisted at Position #{waitlistJoined.position}! We will email{" "}
+              <span className="mono">{waitlistJoined.email}</span> if a seat opens up.
+            </div>
+          ) : (
+            <form
+              onSubmit={handleJoinWaitlist}
+              style={{
+                padding: "18px",
+                borderRadius: "14px",
+                background: "var(--surface-alt)",
+                border: "1px solid var(--border)",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                gap: "12px",
+                marginBottom: "18px",
+              }}
+            >
+              <div style={{ gridColumn: "1 / -1", fontSize: "13px", fontWeight: 800, color: "var(--primary)" }}>
+                Join Priority Waitlist (Auto Gmail Alert)
+              </div>
+              <input
+                className="input-field"
+                placeholder="Full Name *"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+              <input
+                className="input-field mono"
+                placeholder="USN (e.g. 1CR23CS045) *"
+                value={form.usn}
+                onChange={(e) => setForm({ ...form, usn: e.target.value.toUpperCase() })}
+              />
+              <input
+                className="input-field"
+                type="email"
+                placeholder="Email for seat alert *"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+              />
+              <input
+                className="input-field"
+                placeholder="Mobile Number"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              />
+              <div style={{ gridColumn: "1 / -1" }}>
+                <button type="submit" className="primary-btn" disabled={waitlistLoading} style={{ width: "100%" }}>
+                  {waitlistLoading ? "Joining Waitlist…" : "Join Waitlist & Notify Me"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div style={{ textAlign: "center" }}>
+            <Link href="/events" className="outline-btn">
+              Explore Other Open Events <ArrowRight size={15} />
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -620,6 +767,23 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
           </div>
 
           <div className="no-print" style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => {
+                downloadEventIcs({
+                  title: completedReg.eventTitle,
+                  dateText: completedReg.eventDate,
+                  venue: completedReg.eventVenue,
+                  passCode: completedReg.registrationCode,
+                  usn: completedReg.usn,
+                  teamName: completedReg.teamName,
+                });
+                showToast("Downloaded .ics event calendar reminder!", "success");
+              }}
+              className="outline-btn"
+            >
+              <Calendar size={15} /> Add to Calendar (.ics)
+            </button>
             <Link href="/dashboard" className="primary-btn">
               Open My Dashboard
             </Link>
@@ -708,11 +872,14 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
             </div>
           </div>
 
-          {/* Payment Method Switcher */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "20px" }}>
+          {/* Payment Source Switcher */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px", marginBottom: "20px" }}>
             <button
               type="button"
-              onClick={() => setPaymentMethod("UPI")}
+              onClick={() => {
+                setPaymentMethod("UPI");
+                setErrors({});
+              }}
               style={{
                 padding: "12px",
                 borderRadius: "12px",
@@ -727,17 +894,20 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
                 gap: "8px",
               }}
             >
-              <Smartphone size={16} /> UPI / QR (GPay, PhonePe)
+              <Smartphone size={16} /> UPI / QR
             </button>
             <button
               type="button"
-              onClick={() => setPaymentMethod("Card / NetBanking")}
+              onClick={() => {
+                setPaymentMethod("NetBanking");
+                setErrors({});
+              }}
               style={{
                 padding: "12px",
                 borderRadius: "12px",
-                border: paymentMethod === "Card / NetBanking" ? "2px solid var(--primary)" : "1px solid var(--border)",
-                background: paymentMethod === "Card / NetBanking" ? "rgba(79, 70, 229, 0.1)" : "var(--surface)",
-                color: paymentMethod === "Card / NetBanking" ? "var(--primary)" : "var(--text-secondary)",
+                border: paymentMethod === "NetBanking" ? "2px solid var(--primary)" : "1px solid var(--border)",
+                background: paymentMethod === "NetBanking" ? "rgba(79, 70, 229, 0.1)" : "var(--surface)",
+                color: paymentMethod === "NetBanking" ? "var(--primary)" : "var(--text-secondary)",
                 fontWeight: 700,
                 fontSize: "13px",
                 display: "flex",
@@ -746,7 +916,29 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
                 gap: "8px",
               }}
             >
-              <CreditCard size={16} /> Card / NetBanking
+              <Landmark size={16} /> NetBanking
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod("Debit / Credit Card");
+                setErrors({});
+              }}
+              style={{
+                padding: "12px",
+                borderRadius: "12px",
+                border: paymentMethod === "Debit / Credit Card" ? "2px solid var(--primary)" : "1px solid var(--border)",
+                background: paymentMethod === "Debit / Credit Card" ? "rgba(79, 70, 229, 0.1)" : "var(--surface)",
+                color: paymentMethod === "Debit / Credit Card" ? "var(--primary)" : "var(--text-secondary)",
+                fontWeight: 700,
+                fontSize: "13px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+              }}
+            >
+              <CreditCard size={16} /> Debit / Credit Card
             </button>
           </div>
 
@@ -773,9 +965,21 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
                   <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 4px" }}>
                     Scan UPI QR to Pay ₹{event.fee}
                   </p>
-                  <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "0 0 12px" }}>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "0 0 10px" }}>
                     College UPI ID: <strong className="mono">cmrit.events@okicici</strong>
                   </p>
+                  <label style={questionLabelStyle}>UPI App Used</label>
+                  <select
+                    className="input-field"
+                    value={upiApp}
+                    onChange={(e) => setUpiApp(e.target.value)}
+                    style={{ marginBottom: "10px" }}
+                  >
+                    <option value="GPay">Google Pay (GPay)</option>
+                    <option value="PhonePe">PhonePe</option>
+                    <option value="Paytm">Paytm UPI</option>
+                    <option value="BHIM / Other">BHIM / Other UPI App</option>
+                  </select>
                   <label style={questionLabelStyle}>Enter 12-Digit UPI UTR / Reference Number *</label>
                   <input
                     className="input-field mono"
@@ -787,6 +991,47 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
                     }}
                   />
                   {errors.utr && <p style={errorTextStyle}>{errors.utr}</p>}
+                </div>
+              </div>
+            ) : paymentMethod === "NetBanking" ? (
+              <div
+                style={{
+                  background: "var(--surface-alt)",
+                  borderRadius: "14px",
+                  padding: "18px",
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <label style={questionLabelStyle}>Select Bank (NetBanking) *</label>
+                  <select
+                    className="input-field"
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                  >
+                    <option value="SBI">State Bank of India (SBI)</option>
+                    <option value="HDFC Bank">HDFC Bank</option>
+                    <option value="ICICI Bank">ICICI Bank</option>
+                    <option value="Axis Bank">Axis Bank</option>
+                    <option value="Kotak Mahindra">Kotak Mahindra Bank</option>
+                    <option value="Other Bank">Other Bank NetBanking</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={questionLabelStyle}>NetBanking Reference / IMPS Transaction ID *</label>
+                  <input
+                    className="input-field mono"
+                    placeholder="e.g. NB-SBI-984512"
+                    value={netBankingRef}
+                    onChange={(e) => {
+                      setNetBankingRef(e.target.value);
+                      setErrors({});
+                    }}
+                  />
+                  {errors.netbanking && <p style={errorTextStyle}>{errors.netbanking}</p>}
                 </div>
               </div>
             ) : (
@@ -801,7 +1046,7 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
                   gap: "12px",
                 }}
               >
-                <label style={questionLabelStyle}>Card Last 4 Digits / Bank Ref (Demo Verification)</label>
+                <label style={questionLabelStyle}>Debit / Credit Card Last 4 Digits (Visa / Mastercard / RuPay)</label>
                 <input
                   className="input-field mono"
                   maxLength={4}
@@ -1130,6 +1375,92 @@ export default function EventRegistrationForm({ event: initialEvent }: Props) {
             {errors.college && <p style={errorTextStyle}>{errors.college}</p>}
           </div>
         </div>
+
+        {/* Team / Squad Roster (for Team Events) */}
+        {isTeamEvent && (
+          <div className="glass-card" style={{ padding: "24px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+              <div>
+                <label style={{ ...questionLabelStyle, marginBottom: "2px", display: "flex", alignItems: "center", gap: "6px" }}>
+                  <Users size={15} style={{ color: "var(--primary)" }} />
+                  Team / Squad Details ({event.teamSize})
+                </label>
+                <p style={{ margin: 0, fontSize: "12px", color: "var(--text-muted)" }}>
+                  Add your team name &amp; up to 3 teammates (or leave empty for solo entry).
+                </p>
+              </div>
+              {teamMembers.length < 3 && (
+                <button
+                  type="button"
+                  onClick={() => setTeamMembers((prev) => [...prev, { name: "", usn: "" }])}
+                  className="outline-btn"
+                  style={{ padding: "6px 12px", fontSize: "12px" }}
+                >
+                  <Plus size={13} /> Add Teammate
+                </button>
+              )}
+            </div>
+
+            <input
+              className="input-field"
+              placeholder="Team / Squad Name (e.g. ByteBuilders CMRIT)"
+              value={teamName}
+              onChange={(e) => setTeamName(e.target.value)}
+              style={{ marginBottom: teamMembers.length > 0 ? "12px" : 0 }}
+            />
+
+            {teamMembers.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {teamMembers.map((tm, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr auto",
+                      gap: "8px",
+                      alignItems: "center",
+                    }}
+                  >
+                    <input
+                      className="input-field"
+                      placeholder={`Teammate ${idx + 2} Full Name`}
+                      value={tm.name}
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, name: e.target.value } : m))
+                        )
+                      }
+                    />
+                    <input
+                      className="input-field mono"
+                      placeholder="Teammate USN"
+                      value={tm.usn}
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, usn: e.target.value.toUpperCase() } : m))
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTeamMembers((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove teammate"
+                      style={{
+                        padding: "9px",
+                        borderRadius: "9px",
+                        border: "1px solid rgba(239, 68, 68, 0.35)",
+                        background: "rgba(239, 68, 68, 0.1)",
+                        color: "#ef4444",
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Event-Specific Question */}
         <div className="glass-card" style={{ padding: "24px" }}>

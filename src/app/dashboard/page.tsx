@@ -34,8 +34,12 @@ import {
   VolumeX,
   Users,
   Flag,
+  Award,
+  Send,
+  Printer,
+  Star,
 } from "lucide-react";
-import type { VolunteerEngagement } from "@/types/campus";
+import type { EventFeedback, VolunteerEngagement } from "@/types/campus";
 import {
   getUser,
   logoutUserServer,
@@ -67,6 +71,9 @@ import { useToast } from "@/context/ToastContext";
 import QrPass from "@/components/QrPass";
 import MiniDatePicker from "@/components/MiniDatePicker";
 import QrScannerPanel from "@/components/QrScannerPanel";
+import CertificateModal from "@/components/CertificateModal";
+import AttendanceReportModal from "@/components/AttendanceReportModal";
+import { downloadEventIcs } from "@/lib/icsCalendar";
 
 const EMPTY_EVENT_FORM = {
   title: "",
@@ -96,10 +103,21 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   const [activePass, setActivePass] = useState<Registration | null>(null);
+  const [activeCert, setActiveCert] = useState<Registration | null>(null);
+  const [showCoeSheet, setShowCoeSheet] = useState(false);
+  const [waitlistCounts, setWaitlistCounts] = useState<Record<string, number>>({});
+  const [feedbackStats, setFeedbackStats] = useState<Record<string, { avgRating: number; count: number }>>({});
+  const [submittedFeedbackCodes, setSubmittedFeedbackCodes] = useState<string[]>([]);
+  const [allFeedback, setAllFeedback] = useState<EventFeedback[]>([]);
+  const [feedbackTargetReg, setFeedbackTargetReg] = useState<Registration | null>(null);
+  const [feedbackRating, setFeedbackRating] = useState(5);
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [verifyQuery, setVerifyQuery] = useState("");
   const [eventFilter, setEventFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState<"All" | "Verified" | "Pending">("All");
   const [deptFilter, setDeptFilter] = useState("All");
+  const [paymentFilter, setPaymentFilter] = useState("All");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
@@ -130,6 +148,13 @@ export default function DashboardPage() {
   const [assigningVolunteerEmail, setAssigningVolunteerEmail] = useState<string | null>(null);
   const [lockingVolunteerEmail, setLockingVolunteerEmail] = useState<string | null>(null);
   const [togglingEventStatusId, setTogglingEventStatusId] = useState<string | null>(null);
+  const [announcementForm, setAnnouncementForm] = useState({
+    eventTitle: "All",
+    audience: "all" as "all" | "checked_in" | "pending",
+    subject: "",
+    message: "",
+  });
+  const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
 
   function playScanTone(success: boolean) {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -190,6 +215,18 @@ export default function DashboardPage() {
       .catch(() => {});
   }
 
+  function fetchFeedbackData() {
+    fetch("/api/feedback", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (!d) return;
+        if (d.stats) setFeedbackStats(d.stats);
+        if (Array.isArray(d.submittedCodes)) setSubmittedFeedbackCodes(d.submittedCodes);
+        if (Array.isArray(d.feedback)) setAllFeedback(d.feedback);
+      })
+      .catch(() => {});
+  }
+
   function refreshData() {
     setRegistrations(getRegistrations());
     setAllEvents(getAllEvents());
@@ -232,14 +269,37 @@ export default function DashboardPage() {
             setMailerStatus({ senderEmail: d.senderEmail, liveEmailEnabled: Boolean(d.liveEmailEnabled) })
           )
           .catch(() => {});
+        fetch("/api/waitlist", { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((d) => {
+            if (d && d.counts) setWaitlistCounts(d.counts);
+          })
+          .catch(() => {});
       }
       if (serverUser.role === "admin" || serverUser.role === "volunteer") {
         fetchRecentScans();
         fetchVolunteersData(serverUser.role);
-        pollTimer = window.setInterval(() => {
-          fetchVolunteersData(serverUser.role);
-        }, 15000);
       }
+      fetchFeedbackData();
+
+      // Live auto-sync across all portals (auto-unlocks student E-Certificates right after QR gate scan)
+      pollTimer = window.setInterval(() => {
+        syncRegistrationsFromServer().catch(() => {});
+        syncEventsFromServer().catch(() => {});
+        fetchFeedbackData();
+        if (serverUser.role === "admin" || serverUser.role === "volunteer") {
+          fetchVolunteersData(serverUser.role);
+          fetchRecentScans();
+        }
+        if (serverUser.role === "admin") {
+          fetch("/api/waitlist", { cache: "no-store" })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((d) => {
+              if (d && d.counts) setWaitlistCounts(d.counts);
+            })
+            .catch(() => {});
+        }
+      }, 12000);
     });
 
     const onSync = () => refreshData();
@@ -276,6 +336,16 @@ export default function DashboardPage() {
     return Array.from(depts).sort();
   }, [registrations]);
 
+  function getPaymentSourceCategory(r: Registration): "UPI" | "NetBanking" | "Debit / Credit Card" | "Free Entry" {
+    if ((Number(r.feeAmount) || 0) <= 0 || r.paymentMethod === "Free Entry") {
+      return "Free Entry";
+    }
+    const combined = `${r.paymentMethod || ""} ${r.paymentSource || ""}`.toLowerCase();
+    if (combined.includes("upi")) return "UPI";
+    if (combined.includes("netbanking")) return "NetBanking";
+    return "Debit / Credit Card";
+  }
+
   const directoryList = useMemo(() => {
     let base = verifyQuery.trim() ? findRegistrationsByQuery(verifyQuery) : registrations;
     if (eventFilter !== "All") {
@@ -289,8 +359,37 @@ export default function DashboardPage() {
     if (deptFilter !== "All") {
       base = base.filter((r) => (r.department || "").trim() === deptFilter);
     }
+    if (paymentFilter !== "All") {
+      base = base.filter((r) => getPaymentSourceCategory(r) === paymentFilter);
+    }
     return base;
-  }, [verifyQuery, eventFilter, statusFilter, deptFilter, registrations]);
+  }, [verifyQuery, eventFilter, statusFilter, deptFilter, paymentFilter, registrations]);
+
+  const paymentBreakdown = useMemo(() => {
+    const summary = {
+      upi: { count: 0, amount: 0 },
+      netBanking: { count: 0, amount: 0 },
+      card: { count: 0, amount: 0 },
+      free: { count: 0 },
+    };
+    registrations.forEach((r) => {
+      const amt = Number(r.feeAmount) || 0;
+      const bucket = getPaymentSourceCategory(r);
+      if (bucket === "UPI") {
+        summary.upi.count += 1;
+        summary.upi.amount += amt;
+      } else if (bucket === "NetBanking") {
+        summary.netBanking.count += 1;
+        summary.netBanking.amount += amt;
+      } else if (bucket === "Debit / Credit Card") {
+        summary.card.count += 1;
+        summary.card.amount += amt;
+      } else {
+        summary.free.count += 1;
+      }
+    });
+    return summary;
+  }, [registrations]);
 
   const totalRevenueINR = useMemo(
     () => registrations.reduce((sum, r) => sum + (Number(r.feeAmount) || 0), 0),
@@ -306,6 +405,83 @@ export default function DashboardPage() {
     () => allEvents.filter((ev) => ev.status !== "ended"),
     [allEvents]
   );
+
+  const announcementRecipientsCount = useMemo(() => {
+    const matched = registrations.filter((r) => {
+      const matchEvent =
+        announcementForm.eventTitle === "All" || r.eventTitle === announcementForm.eventTitle;
+      if (!matchEvent) return false;
+      if (announcementForm.audience === "checked_in") return Boolean(r.checkedIn);
+      if (announcementForm.audience === "pending") return !r.checkedIn;
+      return true;
+    });
+    return new Set(matched.map((r) => r.email.trim().toLowerCase()).filter(Boolean)).size;
+  }, [registrations, announcementForm.eventTitle, announcementForm.audience]);
+
+  async function handleSendAnnouncement(e: React.FormEvent) {
+    e.preventDefault();
+    if (!announcementForm.subject.trim() || !announcementForm.message.trim()) {
+      showToast("Enter both Subject and Announcement Message.", "error");
+      return;
+    }
+    setSendingAnnouncement(true);
+    try {
+      const res = await fetch("/api/announcements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(announcementForm),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Failed to dispatch announcement.", "error");
+        return;
+      }
+      showToast(data.message || "Announcement emailed successfully!", "success");
+      setAnnouncementForm((prev) => ({ ...prev, subject: "", message: "" }));
+    } catch {
+      showToast("Network error while sending announcement.", "error");
+    } finally {
+      setSendingAnnouncement(false);
+    }
+  }
+
+  async function handleSubmitFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    if (!feedbackTargetReg) return;
+    const code = (feedbackTargetReg.registrationCode || feedbackTargetReg.confirmationId).toUpperCase();
+    setSubmittingFeedback(true);
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          registrationCode: code,
+          rating: feedbackRating,
+          comment: feedbackComment,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Could not submit feedback.", "error");
+        return;
+      }
+      if (data.stats) setFeedbackStats(data.stats);
+      if (Array.isArray(data.submittedCodes)) {
+        setSubmittedFeedbackCodes(data.submittedCodes);
+      } else {
+        setSubmittedFeedbackCodes((prev) => Array.from(new Set([...prev, code])));
+      }
+      if (user?.role === "admin") fetchFeedbackData();
+      showToast("Thank you! Your event feedback has been recorded.", "success");
+      setFeedbackTargetReg(null);
+      setFeedbackComment("");
+      setFeedbackRating(5);
+    } catch {
+      showToast("Network error while submitting feedback.", "error");
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  }
 
   async function handleOneTimeQrScan(rawInput: string, matchedReg?: Registration) {
     if (!user) return;
@@ -347,6 +523,20 @@ export default function DashboardPage() {
         }),
       });
       const data = await res.json();
+
+      if (data.wrongEvent) {
+        playScanTone(false);
+        setScanResult({
+          valid: false,
+          alreadyScanned: false,
+          message: data.message || "Wrong Event Gate — QR pass belongs to a different event.",
+          studentName: foundReg?.name || data.record?.studentName,
+          usn: foundReg?.usn || data.record?.usn,
+          eventTitle: foundReg?.eventTitle || data.record?.eventTitle,
+        });
+        showToast("WRONG EVENT GATE: QR Pass was NOT consumed.", "error");
+        return;
+      }
 
       if (res.status === 404 || data.unregistered) {
         playScanTone(false);
@@ -715,8 +905,10 @@ export default function DashboardPage() {
       "Department",
       "Semester",
       "Event",
+      "Team",
       "Fee (INR)",
       "Payment Method",
+      "Payment Source",
       "Transaction ID",
       "Checked In",
     ];
@@ -729,8 +921,12 @@ export default function DashboardPage() {
       r.department || "",
       r.semester || "",
       r.eventTitle,
+      r.teamName
+        ? `${r.teamName}${r.teamMembers?.length ? ` (${r.teamMembers.map((m) => `${m.name}:${m.usn}`).join("; ")})` : ""}`
+        : "",
       r.feeAmount ?? 0,
-      r.paymentMethod || "Free",
+      r.paymentMethod || "Free Entry",
+      r.paymentSource || r.paymentMethod || "Free Entry",
       r.transactionId || "",
       r.checkedIn ? "YES" : "NO",
     ]);
@@ -929,6 +1125,66 @@ export default function DashboardPage() {
           )}
         </div>
 
+        {/* ── ADMIN PAYMENT SOURCES SUMMARY (UPI · NETBANKING · CARD · FREE) ── */}
+        {isAdmin && (
+          <div
+            className="glass-card"
+            style={{
+              padding: "16px 20px",
+              marginBottom: "28px",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+              gap: "12px",
+              alignItems: "center",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 800, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.04em" }}>
+                UPI Collections
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: 800, color: "#16a34a" }}>
+                ₹{paymentBreakdown.upi.amount}{" "}
+                <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
+                  ({paymentBreakdown.upi.count} student{paymentBreakdown.upi.count === 1 ? "" : "s"})
+                </span>
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 800, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.04em" }}>
+                NetBanking
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: 800, color: "#0284c7" }}>
+                ₹{paymentBreakdown.netBanking.amount}{" "}
+                <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
+                  ({paymentBreakdown.netBanking.count} student{paymentBreakdown.netBanking.count === 1 ? "" : "s"})
+                </span>
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 800, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.04em" }}>
+                Debit / Credit Card
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: 800, color: "var(--primary)" }}>
+                ₹{paymentBreakdown.card.amount}{" "}
+                <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
+                  ({paymentBreakdown.card.count} student{paymentBreakdown.card.count === 1 ? "" : "s"})
+                </span>
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 800, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.04em" }}>
+                Free Entry Passes
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: 800, color: "var(--text-primary)" }}>
+                ₹0{" "}
+                <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
+                  ({paymentBreakdown.free.count} student{paymentBreakdown.free.count === 1 ? "" : "s"})
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── ADMIN EVENT STUDIO (ADD · EDIT · REMOVE) ── */}
         {isAdmin && (
           <div className="glass-card" style={{ padding: "24px", marginBottom: "34px" }}>
@@ -942,6 +1198,14 @@ export default function DashboardPage() {
                 </p>
               </div>
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowCoeSheet(true)}
+                  className="outline-btn"
+                  style={{ fontSize: "12.5px", padding: "8px 13px" }}
+                >
+                  <Printer size={14} /> Print CoE Sheet
+                </button>
                 <button type="button" onClick={exportCsv} className="outline-btn" style={{ fontSize: "12.5px", padding: "8px 13px" }}>
                   <Download size={14} /> Export CSV
                 </button>
@@ -1233,9 +1497,19 @@ export default function DashboardPage() {
               </form>
             )}
 
-            {/* Admin Event Directory with Edit & Remove Buttons */}
+            {/* Admin Event Directory with Turnout Bars, End Event, Edit & Remove */}
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {allEvents.map((ev) => (
+              {allEvents.map((ev) => {
+                const evRegs = registrations.filter(
+                  (r) => r.eventId === ev.id || r.eventTitle === ev.title
+                );
+                const regCount = Math.max(Number(ev.registered) || 0, evRegs.length);
+                const checkedCount = evRegs.filter((r) => Boolean(r.checkedIn)).length;
+                const seatPct = ev.seats > 0 ? Math.min(100, Math.round((regCount / ev.seats) * 100)) : 0;
+                const turnoutDenom = Math.max(regCount, evRegs.length);
+                const turnoutPct = turnoutDenom > 0 ? Math.min(100, Math.round((checkedCount / turnoutDenom) * 100)) : 0;
+
+                return (
                 <div
                   key={ev.id}
                   style={{
@@ -1244,14 +1518,14 @@ export default function DashboardPage() {
                     alignItems: "center",
                     flexWrap: "wrap",
                     gap: "12px",
-                    padding: "12px 16px",
+                    padding: "14px 16px",
                     borderRadius: "12px",
                     background: "var(--surface-alt)",
                     border: "1px solid var(--border)",
                   }}
                 >
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "2px" }}>
+                  <div style={{ flex: 1, minWidth: "250px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "3px" }}>
                       <strong style={{ fontSize: "14px", color: "var(--text-primary)" }}>{ev.title}</strong>
                       <span style={{ fontSize: "11px", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: "rgba(79, 70, 229, 0.14)", color: "var(--primary)" }}>
                         {ev.category}
@@ -1276,9 +1550,73 @@ export default function DashboardPage() {
                       >
                         {ev.status === "ended" ? "Ended" : "Ongoing"}
                       </span>
+                      {(waitlistCounts[ev.id] || 0) > 0 && (
+                        <span
+                          style={{
+                            fontSize: "10.5px",
+                            fontWeight: 800,
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "rgba(245, 158, 11, 0.16)",
+                            color: "#d97706",
+                          }}
+                        >
+                          {waitlistCounts[ev.id]} on Waitlist
+                        </span>
+                      )}
+                      {feedbackStats[ev.id] && (
+                        <span
+                          style={{
+                            fontSize: "10.5px",
+                            fontWeight: 800,
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "rgba(234, 179, 8, 0.16)",
+                            color: "#b45309",
+                          }}
+                        >
+                          ★ {feedbackStats[ev.id].avgRating} ({feedbackStats[ev.id].count})
+                        </span>
+                      )}
                     </div>
-                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                      {ev.date} · {ev.venue} · {ev.registered}/{ev.seats} registered
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "8px" }}>
+                      {ev.date} · {ev.venue}
+                    </div>
+
+                    {/* Seat Utilization & Gate Turnout Bars */}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "10px", maxWidth: "460px" }}>
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "3px" }}>
+                          <span>Seats Filled</span>
+                          <span>{regCount}/{ev.seats} ({seatPct}%)</span>
+                        </div>
+                        <div style={{ height: "6px", borderRadius: "999px", background: "var(--border)", overflow: "hidden" }}>
+                          <div
+                            style={{
+                              width: `${seatPct}%`,
+                              height: "100%",
+                              background: seatPct >= 90 ? "#ef4444" : seatPct >= 70 ? "#f59e0b" : "var(--primary)",
+                              borderRadius: "999px",
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "3px" }}>
+                          <span>Gate Check-in Turnout</span>
+                          <span style={{ color: "#16a34a" }}>{checkedCount} verified ({turnoutPct}%)</span>
+                        </div>
+                        <div style={{ height: "6px", borderRadius: "999px", background: "var(--border)", overflow: "hidden" }}>
+                          <div
+                            style={{
+                              width: `${turnoutPct}%`,
+                              height: "100%",
+                              background: "#16a34a",
+                              borderRadius: "999px",
+                            }}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -1335,7 +1673,8 @@ export default function DashboardPage() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1530,6 +1869,174 @@ export default function DashboardPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── ADMIN BULK EVENT ANNOUNCEMENT EMAILER ── */}
+        {isAdmin && (
+          <div className="glass-card" style={{ padding: "24px", marginBottom: "34px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Mail size={19} style={{ color: "var(--primary)" }} />
+                  Bulk Event Announcement Emailer
+                </h2>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  Email reporting time reminders, room updates, or results privately via BCC to registered attendees.
+                </p>
+              </div>
+              <span
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 800,
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  background: announcementRecipientsCount > 0 ? "rgba(79, 70, 229, 0.12)" : "var(--surface-alt)",
+                  color: announcementRecipientsCount > 0 ? "var(--primary)" : "var(--text-muted)",
+                }}
+              >
+                {announcementRecipientsCount} matching recipient{announcementRecipientsCount === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            <form onSubmit={handleSendAnnouncement} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+              <div>
+                <label style={miniLabelStyle}>Target Event</label>
+                <select
+                  className="input-field"
+                  value={announcementForm.eventTitle}
+                  onChange={(e) => setAnnouncementForm((p) => ({ ...p, eventTitle: e.target.value }))}
+                >
+                  <option value="All">All CMRIT Events</option>
+                  {allEvents.map((ev) => (
+                    <option key={ev.id} value={ev.title}>
+                      {ev.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={miniLabelStyle}>Audience Filter</label>
+                <select
+                  className="input-field"
+                  value={announcementForm.audience}
+                  onChange={(e) =>
+                    setAnnouncementForm((p) => ({
+                      ...p,
+                      audience: e.target.value as "all" | "checked_in" | "pending",
+                    }))
+                  }
+                >
+                  <option value="all">All Registered Students</option>
+                  <option value="checked_in">Attended / Gate Verified Only</option>
+                  <option value="pending">Pending Check-In Only</option>
+                </select>
+              </div>
+
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={miniLabelStyle}>Email Subject *</label>
+                <input
+                  className="input-field"
+                  placeholder="e.g. Reporting Time & Auditorium Gate Update"
+                  value={announcementForm.subject}
+                  onChange={(e) => setAnnouncementForm((p) => ({ ...p, subject: e.target.value }))}
+                />
+              </div>
+
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={miniLabelStyle}>Announcement Message *</label>
+                <textarea
+                  className="input-field"
+                  rows={3}
+                  placeholder="Write your announcement for students (venue changes, carry college ID & QR pass, certificate updates, etc.)…"
+                  value={announcementForm.message}
+                  onChange={(e) => setAnnouncementForm((p) => ({ ...p, message: e.target.value }))}
+                  style={{ resize: "vertical" }}
+                />
+              </div>
+
+              <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  disabled={sendingAnnouncement || announcementRecipientsCount === 0}
+                  style={{ fontSize: "13px", padding: "9px 18px" }}
+                >
+                  <Send size={14} /> {sendingAnnouncement ? "Sending Emails…" : "Send Announcement via Gmail"}
+                </button>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                  Dispatched from {mailerStatus?.senderEmail || "kshitijaman1235@gmail.com"}
+                </span>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* ── ADMIN ATTENDEE FEEDBACK & STAR RATINGS ── */}
+        {isAdmin && (
+          <div className="glass-card" style={{ padding: "24px", marginBottom: "34px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Star size={19} style={{ color: "#eab308" }} />
+                  Verified Attendee Feedback &amp; Ratings
+                </h2>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  Post-event ratings submitted exclusively by students whose QR pass was scanned at the gate.
+                </p>
+              </div>
+              <span
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 800,
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  background: "rgba(234, 179, 8, 0.14)",
+                  color: "#b45309",
+                }}
+              >
+                {allFeedback.length} total review{allFeedback.length === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            {allFeedback.length === 0 ? (
+              <div style={{ padding: "22px", borderRadius: "12px", background: "var(--surface-alt)", border: "1px dashed var(--border)", textAlign: "center" }}>
+                <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                  No attendee reviews submitted yet. Verified students can rate events from their dashboard right after check-in.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
+                {allFeedback.slice(0, 8).map((fb) => (
+                  <div
+                    key={fb.id}
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: "12px",
+                      background: "var(--surface-alt)",
+                      border: "1px solid var(--border)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px", gap: "8px" }}>
+                      <strong style={{ fontSize: "13.5px", color: "var(--text-primary)" }}>{fb.eventTitle}</strong>
+                      <span style={{ fontSize: "12px", fontWeight: 800, color: "#d97706", whiteSpace: "nowrap" }}>
+                        {"★".repeat(fb.rating)}{"☆".repeat(Math.max(0, 5 - fb.rating))}
+                      </span>
+                    </div>
+                    {fb.comment && (
+                      <p style={{ margin: "0 0 8px", fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                        &ldquo;{fb.comment}&rdquo;
+                      </p>
+                    )}
+                    <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                      {fb.studentName} (<span className="mono">{fb.usn}</span>) ·{" "}
+                      {new Date(fb.submittedAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1933,6 +2440,20 @@ export default function DashboardPage() {
                   </option>
                 ))}
               </select>
+
+              <select
+                className="input-field"
+                value={paymentFilter}
+                onChange={(e) => setPaymentFilter(e.target.value)}
+                style={{ width: "auto", minWidth: "170px" }}
+                aria-label="Filter by payment source"
+              >
+                <option value="All">All Payment Sources</option>
+                <option value="UPI">UPI</option>
+                <option value="NetBanking">NetBanking</option>
+                <option value="Debit / Credit Card">Debit / Credit Card</option>
+                <option value="Free Entry">Free Entry</option>
+              </select>
             </div>
 
             {directoryList.length === 0 ? (
@@ -1966,8 +2487,20 @@ export default function DashboardPage() {
                         <span className="mono" style={{ fontSize: "11.5px", padding: "2px 8px", borderRadius: "6px", background: "var(--surface)", border: "1px solid var(--border)", fontWeight: 700 }}>
                           {r.usn || "N/A"}
                         </span>
-                        <span style={{ fontSize: "11px", fontWeight: 700, color: "#16a34a" }}>
-                          {r.feeAmount > 0 ? `₹${r.feeAmount} PAID (${r.paymentMethod})` : "FREE"}
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: "6px",
+                            background: r.feeAmount > 0 ? "rgba(22, 163, 74, 0.12)" : "rgba(100, 116, 139, 0.12)",
+                            color: r.feeAmount > 0 ? "#16a34a" : "var(--text-secondary)",
+                          }}
+                        >
+                          {r.feeAmount > 0
+                            ? `₹${r.feeAmount} PAID · Source: ${r.paymentSource || r.paymentMethod}`
+                            : "FREE · Source: Free Entry"}
+                          {r.feeAmount > 0 && r.transactionId ? ` · Ref: ${r.transactionId}` : ""}
                         </span>
                       </div>
                       <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)" }}>
@@ -1976,6 +2509,14 @@ export default function DashboardPage() {
                       <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                         {r.department} {r.semester} · {r.email}
                       </div>
+                      {(r.teamName || (r.teamMembers && r.teamMembers.length > 0)) && (
+                        <div style={{ fontSize: "11.5px", color: "var(--primary)", fontWeight: 600, marginTop: "3px" }}>
+                          Team: {r.teamName || "Squad"}
+                          {r.teamMembers && r.teamMembers.length > 0
+                            ? ` · Members: ${r.teamMembers.map((m) => `${m.name}${m.usn ? ` (${m.usn})` : ""}`).join(", ")}`
+                            : ""}
+                        </div>
+                      )}
                     </div>
 
                     <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
@@ -2141,6 +2682,18 @@ export default function DashboardPage() {
                         <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#16a34a" }}>
                           {reg.feeAmount > 0 ? `₹${reg.feeAmount} Paid` : "Free Entry"}
                         </span>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: reg.checkedIn ? "rgba(22, 163, 74, 0.14)" : "rgba(245, 158, 11, 0.12)",
+                            color: reg.checkedIn ? "#16a34a" : "#d97706",
+                          }}
+                        >
+                          {reg.checkedIn ? "✓ Attended & Verified" : "Pending Gate QR Scan"}
+                        </span>
                       </div>
 
                       <h3 style={{ fontSize: "16.5px", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 4px" }}>
@@ -2178,6 +2731,91 @@ export default function DashboardPage() {
                         >
                           <QrCode size={14} /> Open QR Pass
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadEventIcs({
+                              title: reg.eventTitle,
+                              dateText: reg.eventDate,
+                              venue: reg.eventVenue,
+                              passCode: reg.registrationCode || reg.confirmationId,
+                              usn: reg.usn,
+                              teamName: reg.teamName,
+                            });
+                            showToast("Downloaded .ics calendar invite!", "success");
+                          }}
+                          className="outline-btn"
+                          style={{ padding: "7px 12px", fontSize: "12px" }}
+                        >
+                          <CalendarDays size={13} /> Calendar (.ics)
+                        </button>
+                        {reg.checkedIn ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setActiveCert(reg)}
+                              className="outline-btn"
+                              style={{
+                                padding: "7px 13px",
+                                fontSize: "12px",
+                                color: "#d97706",
+                                borderColor: "rgba(217, 119, 6, 0.45)",
+                              }}
+                            >
+                              <Award size={14} /> E-Certificate
+                            </button>
+                            {submittedFeedbackCodes.includes(
+                              (reg.registrationCode || reg.confirmationId).toUpperCase()
+                            ) ? (
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "7px 11px",
+                                  borderRadius: "10px",
+                                  background: "rgba(234, 179, 8, 0.14)",
+                                  color: "#b45309",
+                                  fontSize: "11.5px",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                ★ Feedback Sent
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFeedbackTargetReg(reg);
+                                  setFeedbackRating(5);
+                                  setFeedbackComment("");
+                                }}
+                                className="outline-btn"
+                                style={{ padding: "7px 12px", fontSize: "12px" }}
+                              >
+                                <Star size={13} style={{ color: "#eab308" }} /> Rate Event
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "7px 11px",
+                              borderRadius: "10px",
+                              background: "var(--surface-alt)",
+                              border: "1px dashed var(--border)",
+                              color: "var(--text-muted)",
+                              fontSize: "11.5px",
+                              fontWeight: 600,
+                            }}
+                            title="Certificate unlocks automatically once your QR code is scanned at the venue gate"
+                          >
+                            <Lock size={12} /> Certificate Locked
+                          </span>
+                        )}
                         {waUrl && (
                           <a
                             href={waUrl}
@@ -2284,6 +2922,122 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Printable CoE Attendance Sheet Modal */}
+      {showCoeSheet && (
+        <AttendanceReportModal
+          registrations={directoryList}
+          filters={{
+            event: eventFilter,
+            status: statusFilter,
+            department: deptFilter,
+            payment: paymentFilter,
+          }}
+          onClose={() => setShowCoeSheet(false)}
+        />
+      )}
+
+      {/* Verified Participation E-Certificate Modal */}
+      {activeCert && (
+        <CertificateModal registration={activeCert} onClose={() => setActiveCert(null)} />
+      )}
+
+      {/* Post-Event Attendee Feedback Modal */}
+      {feedbackTargetReg && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1050,
+            background: "rgba(2, 6, 23, 0.74)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+          onClick={() => setFeedbackTargetReg(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "460px",
+              background: "var(--modal-bg)",
+              borderRadius: "20px",
+              padding: "24px",
+              border: "1px solid var(--border)",
+              boxShadow: "0 24px 64px rgba(0,0,0,0.45)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                <Star size={18} style={{ color: "#eab308" }} /> Rate Event Experience
+              </h3>
+              <button
+                type="button"
+                onClick={() => setFeedbackTargetReg(null)}
+                aria-label="Close rating modal"
+                style={{
+                  background: "var(--surface-alt)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "8px",
+                  padding: "5px",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="muted" style={{ margin: "0 0 16px", fontSize: "13px" }}>
+              How was <strong>{feedbackTargetReg.eventTitle}</strong>? Your review helps CMRIT organizers improve future events.
+            </p>
+
+            <form onSubmit={handleSubmitFeedback} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div>
+                <label style={miniLabelStyle}>Star Rating</label>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setFeedbackRating(star)}
+                      aria-label={`Rate ${star} stars`}
+                      style={{
+                        fontSize: "24px",
+                        lineHeight: 1,
+                        padding: "6px 10px",
+                        borderRadius: "10px",
+                        border: star <= feedbackRating ? "1px solid rgba(234, 179, 8, 0.55)" : "1px solid var(--border)",
+                        background: star <= feedbackRating ? "rgba(234, 179, 8, 0.14)" : "var(--surface-alt)",
+                        color: star <= feedbackRating ? "#eab308" : "var(--text-muted)",
+                      }}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label style={miniLabelStyle}>Feedback Comment (Optional)</label>
+                <textarea
+                  className="input-field"
+                  rows={3}
+                  placeholder="Share highlights, speaker quality, or suggestions…"
+                  value={feedbackComment}
+                  onChange={(e) => setFeedbackComment(e.target.value)}
+                  style={{ resize: "vertical" }}
+                />
+              </div>
+
+              <button type="submit" className="primary-btn" disabled={submittingFeedback} style={{ width: "100%" }}>
+                {submittingFeedback ? "Submitting…" : "Submit Feedback"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* QR Pass Modal */}
       {activePass && (

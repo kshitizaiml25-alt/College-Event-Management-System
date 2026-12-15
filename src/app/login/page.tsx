@@ -44,6 +44,8 @@ export default function LoginPage() {
   const { showToast } = useToast();
   const [role, setRole] = useState<UserRole>("student");
   const [show, setShow] = useState(false);
+  const [showAccessCode, setShowAccessCode] = useState(false);
+  const [showResetPass, setShowResetPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ identifier: "", password: "", accessCode: "" });
   const [errors, setErrors] = useState<FormErrors>({});
@@ -359,23 +361,65 @@ export default function LoginPage() {
                   </div>
                   <div>
                     <label style={labelStyle}>New Password (min 8 characters)</label>
-                    <input
-                      className="input-field"
-                      type="password"
-                      placeholder="Enter new password"
-                      value={resetForm.newPassword}
-                      onChange={(e) => setResetForm((rf) => ({ ...rf, newPassword: e.target.value }))}
-                    />
+                    <div style={{ position: "relative" }}>
+                      <input
+                        className="input-field"
+                        type={showResetPass ? "text" : "password"}
+                        placeholder="Enter new password"
+                        value={resetForm.newPassword}
+                        onChange={(e) => setResetForm((rf) => ({ ...rf, newPassword: e.target.value }))}
+                        style={{ paddingRight: "42px" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPass((s) => !s)}
+                        aria-label={showResetPass ? "Hide new password" : "Show new password"}
+                        style={{
+                          position: "absolute",
+                          right: "12px",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          background: "none",
+                          border: "none",
+                          color: "var(--text-muted)",
+                          padding: 0,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {showResetPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label style={labelStyle}>Confirm New Password</label>
-                    <input
-                      className="input-field"
-                      type="password"
-                      placeholder="Re-enter new password"
-                      value={resetForm.confirmPassword}
-                      onChange={(e) => setResetForm((rf) => ({ ...rf, confirmPassword: e.target.value }))}
-                    />
+                    <div style={{ position: "relative" }}>
+                      <input
+                        className="input-field"
+                        type={showResetPass ? "text" : "password"}
+                        placeholder="Re-enter new password"
+                        value={resetForm.confirmPassword}
+                        onChange={(e) => setResetForm((rf) => ({ ...rf, confirmPassword: e.target.value }))}
+                        style={{ paddingRight: "42px" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPass((s) => !s)}
+                        aria-label={showResetPass ? "Hide confirm password" : "Show confirm password"}
+                        style={{
+                          position: "absolute",
+                          right: "12px",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          background: "none",
+                          border: "none",
+                          color: "var(--text-muted)",
+                          padding: 0,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {showResetPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                   <button type="submit" className="primary-btn" disabled={resetLoading} style={{ width: "100%" }}>
                     {resetLoading ? "Updating Password…" : "Update Password"}
@@ -540,12 +584,13 @@ export default function LoginPage() {
                 <div style={{ position: "relative" }}>
                   <input
                     className="input-field mono"
-                    type="password"
+                    type={showAccessCode ? "text" : "password"}
                     placeholder={`Enter confidential ${role} passkey`}
                     value={form.accessCode}
                     onChange={(e) => field("accessCode", e.target.value)}
                     style={{
                       paddingLeft: "38px",
+                      paddingRight: "44px",
                       ...(errors.accessCode ? errorBorder : {}),
                     }}
                   />
@@ -559,6 +604,24 @@ export default function LoginPage() {
                       color: "var(--primary)",
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowAccessCode((s) => !s)}
+                    aria-label={showAccessCode ? "Hide access code" : "Show access code"}
+                    style={{
+                      position: "absolute",
+                      right: "12px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      background: "none",
+                      border: "none",
+                      color: "var(--text-muted)",
+                      padding: 0,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {showAccessCode ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
                 <p style={{ margin: "6px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
                   Issued privately to verified CMRIT {role === "admin" ? "faculty & core admins" : "event volunteers"}.

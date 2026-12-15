@@ -30,14 +30,41 @@ export interface Registration {
   eventSpecificAnswer?: string;
   feeAmount: number;
   paymentStatus: "free" | "paid";
-  paymentMethod: "Free Entry" | "UPI" | "Card / NetBanking";
+  paymentMethod: "Free Entry" | "UPI" | "NetBanking" | "Debit / Credit Card" | "Card / NetBanking";
+  paymentSource?: string;
   transactionId: string;
   checkedIn: boolean;
   scanCount?: number;
   checkedInAt?: string;
   checkedInBy?: string;
+  teamName?: string;
+  teamMembers?: { name: string; usn: string }[];
   whatsappUrl?: string;
   registeredAt: string;
+}
+
+export interface WaitlistEntry {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  name: string;
+  usn: string;
+  email: string;
+  phone: string;
+  joinedAt: string;
+}
+
+export interface EventFeedback {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  registrationCode: string;
+  studentName: string;
+  usn: string;
+  email: string;
+  rating: number;
+  comment: string;
+  submittedAt: string;
 }
 
 export interface VolunteerEngagement {

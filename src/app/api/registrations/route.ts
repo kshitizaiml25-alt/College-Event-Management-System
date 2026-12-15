@@ -5,6 +5,7 @@ import {
   getServerRegistrations,
   removeServerRegistration,
 } from "@/lib/serverRegistrationsStore";
+import { popAndNotifyWaitlist } from "@/lib/serverWaitlistStore";
 
 export async function GET() {
   const user = await getSessionUserFromCookies();
@@ -71,5 +72,11 @@ export async function DELETE(req: Request) {
   if (!res.removed) {
     return NextResponse.json({ success: false, error: "Registration not found" }, { status: 404 });
   }
-  return NextResponse.json({ success: true, removed: res.registration });
+  let waitlistNotified = 0;
+  if (res.registration?.eventId) {
+    const origin = new URL(req.url).origin;
+    const wlRes = await popAndNotifyWaitlist(res.registration.eventId, origin);
+    waitlistNotified = wlRes.notified;
+  }
+  return NextResponse.json({ success: true, removed: res.registration, waitlistNotified });
 }

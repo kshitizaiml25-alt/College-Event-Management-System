@@ -61,6 +61,8 @@ export default function SignupPage() {
   const router = useRouter();
   const { showToast } = useToast();
   const [show, setShow] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [showAccessCode, setShowAccessCode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [form, setForm] = useState<FormData>({
@@ -305,13 +307,31 @@ export default function SignupPage() {
                 <div style={{ position: "relative" }}>
                   <input
                     className="input-field mono"
-                    type="password"
+                    type={showAccessCode ? "text" : "password"}
                     placeholder={`Enter confidential ${form.role} passkey`}
                     value={form.accessCode}
                     onChange={(e) => field("accessCode", e.target.value)}
-                    style={{ paddingLeft: "36px", ...(errors.accessCode ? errorBorder : {}) }}
+                    style={{ paddingLeft: "36px", paddingRight: "38px", ...(errors.accessCode ? errorBorder : {}) }}
                   />
                   <KeyRound size={15} style={{ ...iconLeftStyle, color: "var(--primary)" }} />
+                  <button
+                    type="button"
+                    onClick={() => setShowAccessCode((s) => !s)}
+                    aria-label={showAccessCode ? "Hide access code" : "Show access code"}
+                    style={{
+                      position: "absolute",
+                      right: "10px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      background: "none",
+                      border: "none",
+                      color: "var(--text-muted)",
+                      padding: 0,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {showAccessCode ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
                 </div>
                 <p style={{ margin: "6px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
                   Only CMRIT authorized {form.role}s possess this confidential passkey.
@@ -490,14 +510,37 @@ export default function SignupPage() {
 
               <div>
                 <label style={labelStyle}>Confirm Password</label>
-                <input
-                  className="input-field"
-                  type={show ? "text" : "password"}
-                  placeholder="Must match exactly"
-                  value={form.confirmPassword}
-                  onChange={(e) => field("confirmPassword", e.target.value)}
-                  style={errors.confirmPassword ? errorBorder : {}}
-                />
+                <div style={{ position: "relative" }}>
+                  <input
+                    className="input-field"
+                    type={showConfirm ? "text" : "password"}
+                    placeholder="Must match exactly"
+                    value={form.confirmPassword}
+                    onChange={(e) => field("confirmPassword", e.target.value)}
+                    style={{
+                      paddingRight: "34px",
+                      ...(errors.confirmPassword ? errorBorder : {}),
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirm((s) => !s)}
+                    aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
+                    style={{
+                      position: "absolute",
+                      right: "10px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      background: "none",
+                      border: "none",
+                      color: "var(--text-muted)",
+                      padding: 0,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
                 {errors.confirmPassword && <p style={errorText}>{errors.confirmPassword}</p>}
               </div>
             </div>

@@ -10,6 +10,7 @@ import {
   findServerRegistrationByCode,
   markServerRegistrationCheckedIn,
 } from "@/lib/serverRegistrationsStore";
+import { getServerVolunteerByEmail } from "@/lib/serverVolunteersStore";
 
 export async function GET(req: Request) {
   const user = await getSessionUserFromCookies();
@@ -44,7 +45,43 @@ export async function POST(req: Request) {
     }
 
     const serverReg = findServerRegistrationByCode(code);
+    const ledgerRec = getBarcodeStatus(code);
     const isRegistered = Boolean(body.isRegistered) || Boolean(serverReg);
+
+    // Enforce Wrong-Event QR Guard for Volunteers without burning the pass
+    if (user.role === "volunteer") {
+      const vol = getServerVolunteerByEmail(user.email);
+      if (!vol?.assignedEventId || !vol.assignedEventTitle) {
+        return NextResponse.json(
+          {
+            valid: false,
+            wrongEvent: true,
+            message: "Assign yourself (or wait for Admin assignment) to an ongoing event before scanning student QR passes.",
+          },
+          { status: 403 }
+        );
+      }
+
+      const ticketEventTitle = String(
+        serverReg?.eventTitle || ledgerRec?.eventTitle || body.eventTitle || ""
+      ).trim();
+
+      if (
+        ticketEventTitle &&
+        ticketEventTitle.toLowerCase() !== vol.assignedEventTitle.trim().toLowerCase()
+      ) {
+        return NextResponse.json(
+          {
+            valid: false,
+            wrongEvent: true,
+            alreadyScanned: false,
+            record: ledgerRec || null,
+            message: `WRONG EVENT GATE! This QR pass is for "${ticketEventTitle}", but your console is engaged in "${vol.assignedEventTitle}". Pass was NOT consumed.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     const result = scanBarcodeOnceServer({
       code,

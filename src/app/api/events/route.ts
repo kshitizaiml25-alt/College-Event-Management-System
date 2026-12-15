@@ -7,6 +7,7 @@ import {
   resetServerDefaultEvents,
   updateServerEvent,
 } from "@/lib/serverEventsStore";
+import { popAndNotifyWaitlist } from "@/lib/serverWaitlistStore";
 
 export async function GET() {
   const events = getServerEvents();
@@ -54,7 +55,13 @@ export async function PUT(req: Request) {
     if (!updated) {
       return NextResponse.json({ success: false, error: "Event not found" }, { status: 404 });
     }
-    return NextResponse.json({ success: true, event: updated });
+    let waitlistNotified = 0;
+    if (updated.status !== "ended" && updated.registered < updated.seats) {
+      const origin = new URL(req.url).origin;
+      const wlRes = await popAndNotifyWaitlist(updated.id, origin);
+      waitlistNotified = wlRes.notified;
+    }
+    return NextResponse.json({ success: true, event: updated, waitlistNotified });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to update event";
     return NextResponse.json({ success: false, error: msg }, { status: 500 });

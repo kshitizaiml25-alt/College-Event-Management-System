@@ -319,3 +319,132 @@ export async function sendPasswordResetEmail(params: {
     return { sent: false, sender: smtpUser, error: msg };
   }
 }
+
+/** Dispatches bulk announcements from Admin via BCC batches to preserve student email privacy */
+export async function sendAnnouncementEmail(params: {
+  recipients: string[];
+  eventTitle: string;
+  subject: string;
+  message: string;
+  senderAdminName?: string;
+}): Promise<{ sentCount: number; sender: string; error?: string }> {
+  const { senderEmail: smtpUser, liveEmailEnabled } = getMailerConfigStatus();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+
+  if (!smtpUser || !smtpPass || !liveEmailEnabled) {
+    return { sentCount: 0, sender: smtpUser, error: "Gmail SMTP password is not configured in .env.local." };
+  }
+
+  const uniqueEmails = Array.from(
+    new Set(params.recipients.map((e) => e.trim().toLowerCase()).filter(Boolean))
+  );
+  if (uniqueEmails.length === 0) {
+    return { sentCount: 0, sender: smtpUser, error: "No matching student email recipients found." };
+  }
+
+  try {
+    const transporter = createGmailTransporter(smtpUser, smtpPass);
+    const safeEvent = escapeHtml(params.eventTitle);
+    const safeSubject = escapeHtml(params.subject);
+    const safeBody = escapeHtml(params.message).replace(/\n/g, "<br/>");
+    const safeAdmin = escapeHtml(params.senderAdminName || "CMRIT Organizing Committee");
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; background: #ffffff; color: #0f172a;">
+        <div style="padding: 24px 28px; background: linear-gradient(135deg, #4f46e5 0%, #0284c7 100%); color: #ffffff;">
+          <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.2); font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">
+            OFFICIAL EVENT ANNOUNCEMENT
+          </span>
+          <h2 style="margin: 8px 0 4px; font-size: 20px; font-weight: 800;">${safeSubject}</h2>
+          <p style="margin: 0; font-size: 13px; opacity: 0.92;">Event: <strong>${safeEvent}</strong></p>
+        </div>
+        <div style="padding: 24px 28px; font-size: 14px; line-height: 1.65; color: #334155;">
+          ${safeBody}
+        </div>
+        <div style="padding: 16px 28px; background: #f8fafc; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+          Sent by <strong>${safeAdmin}</strong> (${escapeHtml(smtpUser)}) · <strong>CampusHub × CMRIT</strong>
+        </div>
+      </div>
+    `;
+
+    const batchSize = 30;
+    let sentCount = 0;
+    for (let i = 0; i < uniqueEmails.length; i += batchSize) {
+      const batch = uniqueEmails.slice(i, i + batchSize);
+      await transporter.sendMail({
+        from: `"CampusHub CMRIT Admin" <${smtpUser}>`,
+        to: smtpUser,
+        bcc: batch,
+        replyTo: smtpUser,
+        subject: `[CampusHub · ${params.eventTitle}] ${params.subject}`,
+        html,
+      });
+      sentCount += batch.length;
+    }
+
+    return { sentCount, sender: smtpUser };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed sending announcement email";
+    return { sentCount: 0, sender: smtpUser, error: msg };
+  }
+}
+
+/** Notifies a waitlisted student via Gmail SMTP when a seat opens */
+export async function sendWaitlistSeatOpenEmail(params: {
+  studentName: string;
+  studentEmail: string;
+  eventTitle: string;
+  eventDate?: string;
+  eventVenue?: string;
+  registerUrl: string;
+}): Promise<{ sent: boolean; sender: string; error?: string }> {
+  const { senderEmail: smtpUser, liveEmailEnabled } = getMailerConfigStatus();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+
+  if (!smtpUser || !smtpPass || !liveEmailEnabled) {
+    return { sent: false, sender: smtpUser, error: "Gmail SMTP password not configured" };
+  }
+
+  try {
+    const transporter = createGmailTransporter(smtpUser, smtpPass);
+    const safeName = escapeHtml(params.studentName || "Student");
+    const safeEvent = escapeHtml(params.eventTitle);
+    const safeDate = escapeHtml(params.eventDate || "TBA");
+    const safeVenue = escapeHtml(params.eventVenue || "CMRIT Campus");
+    const safeUrl = escapeHtml(params.registerUrl);
+
+    await transporter.sendMail({
+      from: `"CampusHub CMRIT Waitlist" <${smtpUser}>`,
+      to: params.studentEmail,
+      replyTo: smtpUser,
+      subject: `Seat Available Now! ${params.eventTitle} | CampusHub CMRIT`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 540px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; background: #ffffff; color: #0f172a;">
+          <div style="padding: 24px 28px; background: linear-gradient(135deg, #16a34a 0%, #0284c7 100%); color: #ffffff; text-align: center;">
+            <span style="display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.2); font-size: 11px; font-weight: 700; text-transform: uppercase;">
+              WAITLIST SEAT OPENED
+            </span>
+            <h2 style="margin: 10px 0 4px; font-size: 22px; font-weight: 800;">A Seat Just Opened Up!</h2>
+          </div>
+          <div style="padding: 24px 28px; font-size: 14px; line-height: 1.65; color: #334155;">
+            <p style="margin-top: 0;">Hello <strong>${safeName}</strong>,</p>
+            <p>Good news! A spot has just become available for <strong>${safeEvent}</strong> (${safeDate} · ${safeVenue}).</p>
+            <div style="margin: 22px 0; text-align: center;">
+              <a href="${safeUrl}" style="display: inline-block; background-color: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 10px; font-size: 14px; font-weight: 700; text-decoration: none;">
+                Claim Your Seat &amp; Get QR Pass →
+              </a>
+            </div>
+            <p style="margin-bottom: 0; font-size: 12px; color: #64748b;">
+              Seats fill first-come, first-served. Sent from ${escapeHtml(smtpUser)} · CampusHub × CMRIT.
+            </p>
+          </div>
+        </div>
+      `,
+    });
+
+    return { sent: true, sender: smtpUser };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed sending waitlist alert";
+    return { sent: false, sender: smtpUser, error: msg };
+  }
+}
